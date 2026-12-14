@@ -80,15 +80,22 @@ export class StorageService {
   }
 
   loadSettings() {
+    const isMobile = Boolean(
+      this.isNativeApp ||
+      (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''))
+    );
+    const defaults = isMobile
+      ? { ...DEFAULT_SETTINGS, quality: 'balanced' }
+      : { ...DEFAULT_SETTINGS };
     try {
       const raw = localStorage.getItem(LS_SETTINGS_KEY);
       if (raw) {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+        return { ...defaults, ...JSON.parse(raw) };
       }
     } catch {
       // Ignore
     }
-    return { ...DEFAULT_SETTINGS };
+    return defaults;
   }
 
   saveSettings(patch = {}) {
