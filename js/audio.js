@@ -528,8 +528,14 @@ export class SoundEngine {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this._effectiveMasterVolume(), this.ctx.currentTime, 0.04);
     }
-    if (this.muted && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
+    if (this.muted) {
+      const capTts = window.Capacitor?.Plugins?.DiambarTTS;
+      if (capTts?.stop) {
+        try { capTts.stop(); } catch {}
+      }
+      if (window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
     }
     return this.muted;
   }
@@ -1657,73 +1663,96 @@ export class SoundEngine {
       this.playTone(urgent ? 1660 : 1480, urgent ? 1660 : 1480, 0.038, 0.06, 'sine', now + 0.028);
     }
 
-    // 2. Synthèse vocale française FCO (PC + Mobile / Android WebView)
-    if (spokenText && this.voiceEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        const synth = window.speechSynthesis;
-        const tsMs = performance.now();
-        const minGapMs = urgent ? 1200 : 3400;
-        if (!urgent && (synth.speaking || tsMs - this._lastVoiceAt < minGapMs)) {
+    // 2. Synthèse vocale française FCO :
+    //    - Priorité 1 : Moteur natif Android TextToSpeech (pont window.DiambarTTS dans l'APK — 100 % hors-ligne !)
+    //    - Priorité 2 : Web SpeechSynthesis API (navigateurs PC / Chrome mobile)
+    if (spokenText && this.voiceEnabled && typeof window !== 'undefined') {
+      const tsMs = performance.now();
+      const minGapMs = urgent ? 1200 : 3400;
+      const cleanSpeech = String(spokenText)
+        .replace(/\[[A-Z0-9]+\]/g, '')
+        .replace(/\b25\s*mm\b/gi, '25 millimètres')
+        .replace(/\b40\s*mm\b/gi, '40 millimètres')
+        .replace(/\b105\s*mm\b/gi, '105 millimètres')
+        .replace(/\bSAM\b/g, 'missile sol air')
+        .replace(/\bRWR\b/g, 'alerte radar')
+        .replace(/\bchar\s+MBT\b/gi, 'char lourd')
+        .replace(/\bMBT\b/g, 'char lourd')
+        .replace(/\bVCI\b/g, 'blindé')
+        .replace(/\bMLRS\b/g, 'lance roquettes')
+        .replace(/\bLZ\b/g, 'zone d\'atterrissage')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const nativeTts = window.Capacitor?.Plugins?.DiambarTTS || window.DiambarTTS;
+      if (nativeTts && typeof nativeTts.speak === 'function') {
+        try {
+          if (!urgent && tsMs - this._lastVoiceAt < minGapMs) {
+            return;
+          }
+          this._lastVoiceAt = tsMs;
+          const rate = urgent ? 1.08 : 1.02;
+          const pitch = 0.90;
+          const vol = Math.min(1.0, Math.max(0.55, this.masterVolume));
+          this.duckEngine(0.32, 1.8);
+          // Plugin Capacitor (objet options) — 100 % natif Android TextToSpeech hors-ligne
+          Promise.resolve(
+            nativeTts.speak({ text: cleanSpeech, urgent: Boolean(urgent), rate, pitch, volume: vol })
+          ).catch(() => {});
           return;
+        } catch {
+          // Repli sur Web SpeechSynthesis si le pont natif échoue
         }
-        if (urgent && synth.speaking) {
-          synth.cancel();
+      }
+
+      if ('speechSynthesis' in window) {
+        try {
+          const synth = window.speechSynthesis;
+          if (!urgent && (synth.speaking || tsMs - this._lastVoiceAt < minGapMs)) {
+            return;
+          }
+          if (urgent && synth.speaking) {
+            synth.cancel();
+          }
+          this._lastVoiceAt = tsMs;
+          if (!this._frVoice) this._initVoicePicker();
+
+          const utter = new SpeechSynthesisUtterance(cleanSpeech);
+          utter.lang = 'fr-FR';
+          if (this._frVoice) utter.voice = this._frVoice;
+          utter.rate = urgent ? 1.12 : 1.06;
+          utter.pitch = 0.88;
+          utter.volume = Math.min(0.92, Math.max(0.45, this.masterVolume * 0.92));
+
+          this.duckEngine(0.32, 1.5);
+
+          const finishRadio = () => {
+            if (!this.ctx || this.muted) return;
+            if (this.ctx.state === 'suspended') {
+              this.ctx.resume().catch(() => {});
+            }
+            this.playFilteredNoise({
+              buffer: this.noiseBuffer,
+              start: this.ctx.currentTime,
+              duration: 0.055,
+              filterType: 'bandpass',
+              freqStart: 2250,
+              freqEnd: 1450,
+              q: 3.0,
+              volume: 0.085,
+              dest: this.masterGain,
+            });
+          };
+          utter.onend = finishRadio;
+          utter.onerror = () => {
+            if (this.ctx && this.ctx.state === 'suspended') {
+              this.ctx.resume().catch(() => {});
+            }
+          };
+          synth.speak(utter);
+        } catch {
+          // Ignorer si TTS non supporté par le navigateur
         }
-        this._lastVoiceAt = tsMs;
-        if (!this._frVoice) this._initVoicePicker();
-
-        // Nettoie les abréviations militaires pour une prononciation française naturelle
-        const cleanSpeech = String(spokenText)
-          .replace(/\[[A-Z0-9]+\]/g, '')
-          .replace(/\b25\s*mm\b/gi, '25 millimètres')
-          .replace(/\b40\s*mm\b/gi, '40 millimètres')
-          .replace(/\b105\s*mm\b/gi, '105 millimètres')
-          .replace(/\bSAM\b/g, 'missile sol air')
-          .replace(/\bRWR\b/g, 'alerte radar')
-          .replace(/\bchar\s+MBT\b/gi, 'char lourd')
-          .replace(/\bMBT\b/g, 'char lourd')
-          .replace(/\bVCI\b/g, 'blindé')
-          .replace(/\bMLRS\b/g, 'lance roquettes')
-          .replace(/\bLZ\b/g, 'zone d\'atterrissage')
-          .replace(/\s+/g, ' ')
-          .trim();
-
-        const utter = new SpeechSynthesisUtterance(cleanSpeech);
-        utter.lang = 'fr-FR';
-        if (this._frVoice) utter.voice = this._frVoice;
-        utter.rate = urgent ? 1.12 : 1.06;
-        utter.pitch = 0.88;
-        utter.volume = Math.min(0.92, Math.max(0.45, this.masterVolume * 0.92));
-
-        // Baisse brièvement les moteurs pendant la parole pour une voix claire
-        this.duckEngine(0.32, 1.5);
-
-        const finishRadio = () => {
-          if (!this.ctx || this.muted) return;
-          if (this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {});
-          }
-          this.playFilteredNoise({
-            buffer: this.noiseBuffer,
-            start: this.ctx.currentTime,
-            duration: 0.055,
-            filterType: 'bandpass',
-            freqStart: 2250,
-            freqEnd: 1450,
-            q: 3.0,
-            volume: 0.085,
-            dest: this.masterGain,
-          });
-        };
-        utter.onend = finishRadio;
-        utter.onerror = () => {
-          if (this.ctx && this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {});
-          }
-        };
-        synth.speak(utter);
-      } catch {
-        // Ignorer si TTS non supporté par le navigateur
       }
     }
   }

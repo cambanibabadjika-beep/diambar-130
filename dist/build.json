@@ -1,9 +1,9 @@
 {
   "name": "spectre-130",
-  "version": "2.7.5",
-  "buildId": "414264b9",
-  "hash": "006602cd",
-  "builtAt": "2026-12-14T21:10:38.105Z",
-  "bundleBytes": 939334,
-  "cssBytes": 40276
+  "version": "2.8.0",
+  "buildId": "6abde793",
+  "hash": "400feb15",
+  "builtAt": "2026-12-14T21:31:43.164Z",
+  "bundleBytes": 939764,
+  "cssBytes": 42783
 }
