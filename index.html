@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg" />
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="./dist/style.min.css?v=45779490" />
+  <link rel="stylesheet" href="./dist/style.min.css?v=5a819d5f" />
 </head>
 <body>
   <!-- Rendu 3D WebGL (Three.js + Shader FLIR AGC) -->
@@ -70,6 +70,13 @@
 
     <!-- Alarme SAM RWR -->
     <div id="hud-sam-alert" class="hud-sam-alert hidden">⚠ MISSILE SAM VERROUILLÉ · LARGUEZ LEURRES [F] !</div>
+
+    <!-- Bandeau Vocal FCO (cliquable/tactile pour centrer la caméra sur l'ennemi montré) -->
+    <button id="hud-fco-callout" class="hud-fco-callout hidden" type="button" title="Cliquez pour verrouiller la caméra sur la cible désignée">
+      <span id="hud-fco-tag" class="fco-tag">🎙 FCO · CONTACT</span>
+      <span id="hud-fco-text" class="fco-text">Contact hostile repéré.</span>
+      <span class="fco-action">VOIR ▶</span>
+    </button>
 
     <!-- Bannière centrale d'annonce -->
     <div id="hud-banner" class="hud-banner"></div>
@@ -268,7 +275,7 @@
 
     <!-- Barre inférieure flottante : aperçu en direct des 5 biomes + capteur Jour/FLIR -->
     <footer class="title-bottombar">
-      <div class="title-build-tag">BUILD v2.7.3 · 45779490</div>
+      <div class="title-build-tag">BUILD v2.7.4 · 5a819d5f</div>
 
       <div class="title-live-dock">
         <div class="dock-group" role="radiogroup" aria-label="Aperçu des 5 biomes du Sénégal">
@@ -423,6 +430,7 @@
               <button id="test-snd-laser" class="btn btn-ghost" type="button">MISSILE AGM</button>
               <button id="test-snd-flares" class="btn btn-ghost" type="button">LEURRES IR</button>
               <button id="test-snd-rwr" class="btn btn-danger" type="button">ALARME SAM</button>
+              <button id="test-snd-fco" class="btn btn-ghost" type="button">🎙 VOIX FCO</button>
             </div>
           </div>
         </div>
@@ -557,6 +565,6 @@
     </div>
   </section>
 
-  <script type="module" src="./dist/app.min.js?v=45779490"></script>
+  <script type="module" src="./dist/app.min.js?v=5a819d5f"></script>
 </body>
 </html>

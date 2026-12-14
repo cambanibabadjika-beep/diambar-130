@@ -46,6 +46,12 @@ export class SoundEngine {
     this._lastMobile25Impact = 0;
     this._visibilityBound = false;
 
+    // Moteur vocal FCO (Officier de Contrôle de Tir) en français
+    this._frVoice = null;
+    this._lastVoiceAt = 0;
+    this._voicesBound = false;
+    this._initVoicePicker();
+
     // État du rotor hydraulique Gatling GAU-12 25 mm
     this._last25Time = 0;
     this._burst25Count = 0;
@@ -122,6 +128,31 @@ export class SoundEngine {
       .finally(() => {
         this._decoding.delete(key);
       });
+  }
+
+  _initVoicePicker() {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const pick = () => {
+      try {
+        const voices = window.speechSynthesis.getVoices?.() || [];
+        if (!voices.length) return;
+        const frVoices = voices.filter((v) => /^fr\b/i.test(v.lang || ''));
+        if (!frVoices.length) return;
+        // Préfère une voix française masculine/tactique claire (Google/Microsoft/Android fr-FR)
+        const preferred =
+          frVoices.find((v) => /fr[-_]FR/i.test(v.lang) && /(paul|henri|thomas|nicolas|remy|male|homme|google)/i.test(v.name || '')) ||
+          frVoices.find((v) => /fr[-_]FR/i.test(v.lang)) ||
+          frVoices[0];
+        this._frVoice = preferred || null;
+      } catch {
+        // Ignorer si l'API voices est restreinte
+      }
+    };
+    pick();
+    if (!this._voicesBound && window.speechSynthesis.addEventListener) {
+      this._voicesBound = true;
+      window.speechSynthesis.addEventListener('voiceschanged', pick);
+    }
   }
 
   _effectiveMasterVolume() {
@@ -624,25 +655,26 @@ export class SoundEngine {
    */
   play25mmGatlingShot(now) {
     if (this.isMobileAudio) {
-      if (now - this._lastMobile25Fire < 0.072) return;
+      if (now - this._lastMobile25Fire < 0.068) return;
       this._lastMobile25Fire = now;
     }
 
-    const jitter = 0.95 + Math.random() * 0.1;
+    const jitter = 0.94 + Math.random() * 0.12;
     this._burst25Count = (now - this._last25Time < 0.19) ? this._burst25Count + 1 : 1;
     this._last25Time = now;
 
-    // 1. Coup RÉEL de mitrailleuse Gatling (field recording CC0 « Gatling Gun Close »).
+    // 1. Coup RÉEL de mitrailleuse Gatling (field recording CC0 « Gatling Gun Close »)
+    //    Niveau renforcé + attaque franche pour un « BRRRRT » net et percutant PC & Mobile
     const variant = this.pickVariant('gatling');
     const usedReal = this.playSample('gatling', {
       now,
       startAt: variant,
-      volume: this.isMobileAudio ? 0.48 : 0.44,
-      rate: 0.88 + Math.random() * 0.08,
-      maxDuration: 0.135,
-      fadeOut: 0.062,
-      highpassHz: 85,
-      lowpassHz: 6800,
+      volume: this.isMobileAudio ? 0.64 : 0.56,
+      rate: 0.86 + Math.random() * 0.09,
+      maxDuration: 0.14,
+      fadeOut: 0.058,
+      highpassHz: 78,
+      lowpassHz: 7600,
       pan: -0.18, // canon bâbord gauche
       reverb: this.isMobileAudio ? null : this.exteriorSend,
     });
@@ -651,40 +683,27 @@ export class SoundEngine {
     if (!usedReal) {
       this.playSample('impact_40mm', {
         now,
-        volume: 0.54,
-        rate: 2.65 + Math.random() * 0.42,
+        volume: 0.58,
+        rate: 2.55 + Math.random() * 0.42,
         maxDuration: 0.095,
         fadeOut: 0.045,
-        highpassHz: 150,
-        lowpassHz: 5200,
+        highpassHz: 140,
+        lowpassHz: 5600,
         pan: -0.18,
         reverb: this.reverbSend,
       });
-      if (!this.isMobileAudio) {
-        this.playFilteredNoise({
-          buffer: this.noiseBuffer,
-          start: now,
-          duration: 0.022,
-          filterType: 'bandpass',
-          freqStart: 3400 * jitter,
-          freqEnd: 1400,
-          q: 0.65,
-          volume: 0.38,
-          dest: this.saturator,
-        });
-      }
     }
 
-    // 2. Onde de choc cellule + cliquetis d'alimentation (Desktop uniquement quand sample réel actif)
-    if (!this.isMobileAudio || !usedReal) {
+    // 2. Coup de poitrine pneumatique (185->68 Hz) : donne du coffre au 25 mm même sur haut-parleur mobile
+    if (this._canSpawnVoice(true)) {
       const t0 = this._safeTime(now);
       const hull = this.ctx.createOscillator();
       const hullG = this.ctx.createGain();
-      hull.type = 'sine';
-      hull.frequency.setValueAtTime(150 * jitter, t0);
-      hull.frequency.exponentialRampToValueAtTime(52, t0 + 0.034);
-      hullG.gain.setValueAtTime(usedReal ? 0.09 : 0.24, t0);
-      hullG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.045);
+      hull.type = 'triangle';
+      hull.frequency.setValueAtTime(185 * jitter, t0);
+      hull.frequency.exponentialRampToValueAtTime(64, t0 + 0.036);
+      hullG.gain.setValueAtTime(usedReal ? (this.isMobileAudio ? 0.16 : 0.14) : 0.28, t0);
+      hullG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.046);
       hull.connect(hullG);
       hullG.connect(this.saturator);
       this._bindAutoCleanup(hull, [hullG]);
@@ -692,31 +711,32 @@ export class SoundEngine {
       hull.stop(t0 + 0.052);
     }
 
-    if (!this.isMobileAudio) {
+    // 3. Cliquetis mécanique de culasse rotative (Desktop + 1 tir sur 2 sur mobile)
+    if (!this.isMobileAudio || this._burst25Count % 2 === 1) {
       this.playFilteredNoise({
         buffer: this.noiseBuffer,
-        start: now + 0.006,
-        duration: 0.018,
+        start: now + 0.005,
+        duration: 0.019,
         filterType: 'bandpass',
-        freqStart: 4200 * jitter,
-        freqEnd: 3100,
-        q: 4.5,
-        volume: usedReal ? 0.09 : 0.17,
+        freqStart: 3600 * jitter,
+        freqEnd: 2100,
+        q: 3.2,
+        volume: usedReal ? 0.12 : 0.20,
         dest: this.weaponsGain,
       });
     }
 
-    // 4. Vrombissement mécanique continu du bloc rotatif pendant une rafale
+    // 4. Vrombissement mécanique continu du bloc rotatif pendant une rafale (« BRRRRRT »)
     this.pulseGatlingDrive(now);
 
-    // 5. Cascade de douilles en laiton (Desktop : sur mobile évite la prolifération de nœuds en rafale)
+    // 5. Cascade de douilles en laiton (Desktop)
     if (!this.isMobileAudio && this._burst25Count % 2 === 0) {
       const tDrop = now + 0.16 + Math.random() * 0.14;
       this.playBrassCasingDrop(tDrop, 4600 + Math.random() * 1400, 0.032, 0.026);
       this.playBrassCasingDrop(tDrop + 0.07 + Math.random() * 0.04, 5100 + Math.random() * 1200, 0.025, 0.015);
     }
 
-    // 6. Inertie & décélération lourde du bloc rotatif à l'arrêt de la rafale
+    // 6. Inertie & décélération caractéristique du barillet 5 tubes à l'arrêt de la rafale
     if (this._spinDownTimer) clearTimeout(this._spinDownTimer);
     if (this._burst25Count >= 3) {
       this._spinDownTimer = setTimeout(() => {
@@ -725,12 +745,12 @@ export class SoundEngine {
         this.playFilteredNoise({
           buffer: this.pinkNoiseBuffer,
           start: t,
-          duration: 0.34,
+          duration: 0.36,
           filterType: 'bandpass',
-          freqStart: 840,
-          freqEnd: 200,
-          q: 3.0,
-          volume: 0.10,
+          freqStart: 960,
+          freqEnd: 195,
+          q: 3.6,
+          volume: 0.14,
           dest: this.weaponsGain,
           reverb: this.reverbSend,
         });
@@ -762,63 +782,63 @@ export class SoundEngine {
         return { bp, g };
       };
       this._gatlingNodes = this.isMobileAudio
-        ? { low: makeChain(this.pinkNoiseBuffer, 320, 2.0), mid: null }
+        ? { low: makeChain(this.pinkNoiseBuffer, 265, 2.2), mid: null }
         : {
-            low: makeChain(this.pinkNoiseBuffer, 300, 2.2),
-            mid: makeChain(this.noiseBuffer, 1500, 1.15),
+            low: makeChain(this.pinkNoiseBuffer, 270, 2.3),
+            mid: makeChain(this.noiseBuffer, 1480, 1.3),
           };
     }
     const { low, mid } = this._gatlingNodes;
-    const chains = mid ? [[low, 0.07], [mid, 0.042]] : [[low, 0.065]];
+    const chains = mid ? [[low, 0.10], [mid, 0.055]] : [[low, 0.095]];
     for (const [chain, level] of chains) {
       const { g } = chain;
       g.gain.cancelScheduledValues(now);
-      g.gain.setTargetAtTime(level, now, 0.022);
+      g.gain.setTargetAtTime(level, now, 0.02);
       g.gain.setTargetAtTime(0.0001, now + 0.11, 0.05);
     }
   }
 
   /**
    * L/60 Bofors 40 mm :
-   * Le véritable "KA-THOOM... CLACK-CHUNK !" — transitoire réel de canon + culasse acier + grosse douille
+   * Le véritable « KA-THOOM... CLACK-CHUNK ! » — transitoire réel de canon + poitrine grave + culasse acier
    */
   play40mmBoforsShot(now) {
     const jitter = 0.96 + Math.random() * 0.08;
-    this.duckEngine(0.28, 0.28);
+    this.duckEngine(0.32, 0.30);
 
-    // 1. Coup RÉEL de canon automatique (volume normalisé pour éviter tout écrêtage mobile)
+    // 1. Coup RÉEL de canon automatique (poids lourd Bofors 40 mm, zéro saturation)
     const variant = this.pickVariant('autocannon');
-    const rate = 0.78 + Math.random() * 0.06;
+    const rate = 0.75 + Math.random() * 0.06;
     const usedReal = this.playSample('autocannon', {
       now,
       startAt: variant,
-      volume: this.isMobileAudio ? 0.92 : 1.08,
+      volume: this.isMobileAudio ? 1.02 : 1.12,
       rate,
-      maxDuration: 0.26,
-      fadeOut: 0.11,
-      highpassHz: 48,
-      lowpassHz: 7000,
+      maxDuration: 0.28,
+      fadeOut: 0.12,
+      highpassHz: 46,
+      lowpassHz: 7400,
       pan: -0.22,
       reverb: this.exteriorSend,
     });
 
-    // 2. Échos de vallée (1 seul sur mobile, 2 sur desktop)
+    // 2. Échos de vallée (1 sur mobile, 2 sur desktop)
     if (usedReal) {
-      this.playValleyEcho(now + 0.31, 'autocannon', variant, { rate, volume: 0.19, lowpassHz: 1650, pan: 0.38, maxDuration: 0.24, fadeOut: 0.12 });
+      this.playValleyEcho(now + 0.31, 'autocannon', variant, { rate, volume: 0.21, lowpassHz: 1650, pan: 0.38, maxDuration: 0.24, fadeOut: 0.12 });
       if (!this.isMobileAudio) {
-        this.playValleyEcho(now + 0.64, 'autocannon', variant, { rate: rate * 0.97, volume: 0.11, lowpassHz: 950, pan: -0.5, maxDuration: 0.24, fadeOut: 0.12 });
+        this.playValleyEcho(now + 0.64, 'autocannon', variant, { rate: rate * 0.97, volume: 0.12, lowpassHz: 950, pan: -0.5, maxDuration: 0.24, fadeOut: 0.12 });
       }
     }
 
-    // 3. Coup de pression grave de culasse dans la soute aluminium
+    // 3. Coup de pression grave de culasse (152->48 Hz, percutant même sur smartphone)
     const t0 = this._safeTime(now);
     const sub = this.ctx.createOscillator();
     const subG = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(124 * jitter, t0);
-    sub.frequency.exponentialRampToValueAtTime(38, t0 + 0.16);
-    subG.gain.setValueAtTime(usedReal ? (this.isMobileAudio ? 0.22 : 0.28) : 0.58, t0);
-    subG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.20);
+    sub.frequency.setValueAtTime(152 * jitter, t0);
+    sub.frequency.exponentialRampToValueAtTime(48, t0 + 0.16);
+    subG.gain.setValueAtTime(usedReal ? (this.isMobileAudio ? 0.30 : 0.34) : 0.62, t0);
+    subG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.21);
     sub.connect(subG);
     subG.connect(this.saturator);
     if (this.reverbSend) subG.connect(this.reverbSend);
@@ -826,16 +846,16 @@ export class SoundEngine {
     sub.start(t0);
     sub.stop(t0 + 0.23);
 
-    // 3 bis. « THOOM » de poitrine (150-500 Hz) audible sur haut-parleur de portable
+    // 3 bis. « THOOM » de poitrine (160-580 Hz) : la signature physique du canon Bofors
     this.playFilteredNoise({
       buffer: this.brownNoiseBuffer,
       start: now,
-      duration: 0.16,
+      duration: 0.18,
       filterType: 'lowpass',
-      freqStart: 540,
-      freqEnd: 150,
-      q: 0.85,
-      volume: usedReal ? (this.isMobileAudio ? 0.28 : 0.38) : 0.58,
+      freqStart: 580,
+      freqEnd: 155,
+      q: 0.9,
+      volume: usedReal ? (this.isMobileAudio ? 0.36 : 0.42) : 0.60,
       dest: this.saturator,
       reverb: this.reverbSend,
     });
@@ -844,31 +864,21 @@ export class SoundEngine {
     if (!usedReal) {
       this.playSample('impact_40mm', {
         now,
-        volume: 0.68,
-        rate: 0.95 + Math.random() * 0.11,
+        volume: 0.72,
+        rate: 0.92 + Math.random() * 0.10,
         maxDuration: 0.42,
         fadeOut: 0.16,
         highpassHz: 70,
-        lowpassHz: 5200,
+        lowpassHz: 5400,
         pan: -0.22,
         reverb: this.reverbSend,
       });
-      if (!this.isMobileAudio) {
-        this.playFilteredNoise({
-          buffer: this.noiseBuffer,
-          start: now,
-          duration: 0.048,
-          filterType: 'bandpass',
-          freqStart: 2600 * jitter,
-          freqEnd: 900,
-          q: 0.7,
-          volume: 0.34,
-          dest: this.saturator,
-        });
-      }
     }
 
-    // 3 ter. Résonance du tube + mécanique lourde (allégé sur mobile)
+    // 4. Mécanique lourde du chargeur automatique Bofors (« CLANK-CHUNK ! »)
+    this.playSteelClank(now + 0.08, 760 * jitter, 0.065, this.isMobileAudio ? 0.18 : 0.24);
+    this.playSteelClank(now + 0.175, 490 * jitter, 0.08, this.isMobileAudio ? 0.15 : 0.21);
+
     if (!this.isMobileAudio) {
       for (const [f, v] of [[760, 0.055], [1240, 0.042]]) {
         this.playFilteredNoise({
@@ -884,78 +894,72 @@ export class SoundEngine {
           reverb: this.reverbSend,
         });
       }
-      this.playSteelClank(now + 0.075, 760 * jitter, 0.065, 0.22);
-      this.playSteelClank(now + 0.165, 490 * jitter, 0.085, 0.20);
       this.playBrassCasingDrop(now + 0.28, 2100 + Math.random() * 240, 0.09, 0.060);
       this.playBrassCasingDrop(now + 0.38, 2380 + Math.random() * 180, 0.07, 0.038);
       this.playBrassCasingDrop(now + 0.46, 2240, 0.055, 0.022);
-    } else {
-      // Sur mobile : un seul claquement de culasse net, zéro surcharge de nœuds
-      this.playSteelClank(now + 0.09, 680 * jitter, 0.06, 0.16);
     }
   }
 
   /**
    * M102 105 mm :
-   * Vrai coup d'obusier de campagne 105 mm (CC0 « 69th Field Artillery Gun ») + échos de vallée,
-   * infra-pression cabine, ducking moteurs et déchirement aérodynamique de l'obus.
+   * Tonnerre d'artillerie réel + onde de choc cabine + sifflement descendant de l'obus avant impact
    */
   play105mmHowitzerShot(now, flightTime = 6.5) {
-    this.duckEngine(0.55, 0.68);
+    this.duckEngine(0.60, 0.75);
 
-    // 1. Enregistrement RÉEL d'un obusier de 105 mm : coup unique et sec
-    const rate = 0.94 + Math.random() * 0.06;
+    // 1. Enregistrement RÉEL d'un obusier de 105 mm : coup monumental et sec
+    const rate = 0.92 + Math.random() * 0.06;
     const played = this.playSample('howitzer', {
       now,
-      volume: this.isMobileAudio ? 0.90 : 0.96,
+      volume: this.isMobileAudio ? 1.00 : 1.06,
       rate,
-      maxDuration: 1.15,
-      fadeOut: 0.45,
-      highpassHz: this.isMobileAudio ? 45 : 28,
-      lowpassHz: 9000,
+      maxDuration: 1.25,
+      fadeOut: 0.48,
+      highpassHz: this.isMobileAudio ? 42 : 28,
+      lowpassHz: 9400,
       pan: -0.25,
       reverb: this.exteriorSend,
     });
 
-    // 2. Échos de vallée (1 seul sur mobile, 3 sur desktop)
+    // 2. Échos de vallée profonds
     if (played) {
-      this.playValleyEcho(now + 0.46, 'howitzer', null, { rate, volume: 0.24, lowpassHz: 2000, pan: 0.42, maxDuration: 0.95, fadeOut: 0.45 });
+      this.playValleyEcho(now + 0.46, 'howitzer', null, { rate, volume: 0.28, lowpassHz: 2050, pan: 0.42, maxDuration: 1.0, fadeOut: 0.46 });
       if (!this.isMobileAudio) {
-        this.playValleyEcho(now + 0.94, 'howitzer', null, { rate: rate * 0.97, volume: 0.15, lowpassHz: 1300, pan: -0.5, maxDuration: 1.1, fadeOut: 0.5 });
-        this.playValleyEcho(now + 1.52, 'howitzer', null, { rate: rate * 0.94, volume: 0.08, lowpassHz: 800, pan: 0.55, maxDuration: 1.1, fadeOut: 0.5 });
+        this.playValleyEcho(now + 0.94, 'howitzer', null, { rate: rate * 0.97, volume: 0.16, lowpassHz: 1300, pan: -0.5, maxDuration: 1.1, fadeOut: 0.5 });
+        this.playValleyEcho(now + 1.52, 'howitzer', null, { rate: rate * 0.94, volume: 0.09, lowpassHz: 800, pan: 0.55, maxDuration: 1.1, fadeOut: 0.5 });
       }
     }
 
-    // 3. Renfort infra-basse physique très court
+    // 3. Onde de pression cabine (108->34 Hz, audible sur téléphone et puissante au casque)
     const t0 = this._safeTime(now);
     const sub = this.ctx.createOscillator();
     const subG = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(86, t0);
-    sub.frequency.exponentialRampToValueAtTime(30, t0 + 0.34);
-    subG.gain.setValueAtTime(played ? (this.isMobileAudio ? 0.22 : 0.28) : 0.72, t0);
-    subG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.40);
+    sub.frequency.setValueAtTime(108, t0);
+    sub.frequency.exponentialRampToValueAtTime(34, t0 + 0.36);
+    subG.gain.setValueAtTime(played ? (this.isMobileAudio ? 0.30 : 0.34) : 0.74, t0);
+    subG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.42);
     sub.connect(subG);
     subG.connect(this.saturator);
     this._bindAutoCleanup(sub, [subG]);
     sub.start(t0);
-    sub.stop(t0 + 0.44);
+    sub.stop(t0 + 0.45);
 
-    // 4. Étai médium-grave (115-440 Hz) audible sur enceinte de portable
+    // 4. Concussion de bouche médium-grave (110-480 Hz) : le « BOUM » d'obusier sur enceinte mobile
     this.playFilteredNoise({
       buffer: this.brownNoiseBuffer,
       start: now,
-      duration: 0.28,
+      duration: 0.32,
       filterType: 'lowpass',
-      freqStart: 440,
-      freqEnd: 115,
-      q: 0.8,
-      volume: played ? (this.isMobileAudio ? 0.30 : 0.38) : 0.56,
+      freqStart: 480,
+      freqEnd: 110,
+      q: 0.85,
+      volume: played ? (this.isMobileAudio ? 0.38 : 0.44) : 0.62,
       dest: this.saturator,
       reverb: this.reverbSend,
     });
 
-    // 5. Micro-vibrations cellule (Desktop uniquement)
+    // 5. Micro-vibrations cellule (Desktop)
     if (!this.isMobileAudio) {
       [
         [0.07, 920, 0.05, 0.085],
@@ -977,7 +981,6 @@ export class SoundEngine {
       });
     }
 
-    // Repli si l'échantillon n'est pas encore décodé
     if (!played) {
       this.playFilteredNoise({
         buffer: this.brownNoiseBuffer,
@@ -994,18 +997,18 @@ export class SoundEngine {
       this.playSteelClank(now + 0.35, 420, 0.14, 0.22);
     }
 
-    // 6. Déchirement aérodynamique réaliste de l'obus de 15 kg fendant l'air
-    const airStart = now + Math.max(0.22, flightTime - 0.62);
-    const airDur = Math.max(0.22, now + flightTime - 0.03 - airStart);
+    // 6. Sifflement aérodynamique iconique de l'obus de 15 kg fendant le ciel juste avant l'impact !
+    const airStart = now + Math.max(0.24, flightTime - 0.74);
+    const airDur = Math.max(0.24, now + flightTime - 0.03 - airStart);
     this.playFilteredNoise({
       buffer: this.pinkNoiseBuffer,
       start: airStart,
       duration: airDur,
       filterType: 'bandpass',
-      freqStart: 1080,
-      freqEnd: 340,
-      q: 9.5,
-      volume: 0.16,
+      freqStart: 1360,
+      freqEnd: 350,
+      q: 11.0,
+      volume: this.isMobileAudio ? 0.24 : 0.22,
       dest: this.weaponsGain,
       reverb: this.exteriorSend,
     });
@@ -1016,22 +1019,21 @@ export class SoundEngine {
   playImpact(weaponId, { pan = 0, zoomFactor = 1 } = {}) {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    // Absorption atmosphérique réaliste : plus net et proche en zoom 4X, plus feutré en vue large 1X
-    const airCutoff = zoomFactor >= 4 ? 11500 : zoomFactor >= 2 ? 6800 : 4200;
+    const airCutoff = zoomFactor >= 4 ? 11500 : zoomFactor >= 2 ? 7200 : 4800;
 
     if (weaponId === '25mm') {
       if (this.isMobileAudio) {
-        if (now - this._lastMobile25Impact < 0.085) return;
+        if (now - this._lastMobile25Impact < 0.08) return;
         this._lastMobile25Impact = now;
       }
       const played = this.playSample('impact_40mm', {
         now,
-        volume: 0.44,
-        rate: 2.35 + Math.random() * 0.42,
+        volume: this.isMobileAudio ? 0.56 : 0.50,
+        rate: 2.40 + Math.random() * 0.42,
         maxDuration: 0.19,
         fadeOut: 0.085,
-        highpassHz: 260,
-        lowpassHz: Math.min(airCutoff, 5200),
+        highpassHz: 240,
+        lowpassHz: Math.min(airCutoff, 5600),
         pan,
         reverb: this.isMobileAudio ? null : this.exteriorSend,
       });
@@ -1041,10 +1043,10 @@ export class SoundEngine {
           start: now,
           duration: 0.075,
           filterType: 'bandpass',
-          freqStart: 1800,
-          freqEnd: 420,
+          freqStart: 1900,
+          freqEnd: 460,
           q: 0.9,
-          volume: 0.24,
+          volume: 0.26,
           dest: this.weaponsGain,
           reverb: this.isMobileAudio ? null : this.exteriorSend,
         });
@@ -1056,10 +1058,10 @@ export class SoundEngine {
           start: now,
           duration: 0.032,
           filterType: 'bandpass',
-          freqStart: 2100,
-          freqEnd: 800,
+          freqStart: 2200,
+          freqEnd: 850,
           q: 0.9,
-          volume: 0.16,
+          volume: 0.18,
           dest,
           reverb: this.exteriorSend,
         });
@@ -1080,11 +1082,11 @@ export class SoundEngine {
     } else if (weaponId === '40mm') {
       const played = this.playSample('impact_40mm', {
         now,
-        volume: this.isMobileAudio ? 0.72 : 0.76,
-        rate: 0.95 + Math.random() * 0.11,
-        maxDuration: 0.85,
+        volume: this.isMobileAudio ? 0.82 : 0.84,
+        rate: 0.94 + Math.random() * 0.11,
+        maxDuration: 0.90,
         fadeOut: 0.38,
-        highpassHz: 48,
+        highpassHz: 46,
         lowpassHz: airCutoff,
         pan,
         reverb: this.exteriorSend,
@@ -1092,12 +1094,12 @@ export class SoundEngine {
       this.playFilteredNoise({
         buffer: this.brownNoiseBuffer,
         start: now,
-        duration: 0.24,
+        duration: 0.26,
         filterType: 'lowpass',
-        freqStart: 600,
-        freqEnd: 130,
+        freqStart: 640,
+        freqEnd: 135,
         q: 0.85,
-        volume: this.isMobileAudio ? 0.26 : 0.34,
+        volume: this.isMobileAudio ? 0.34 : 0.38,
         dest: this.saturator,
         reverb: this.isMobileAudio ? null : this.exteriorSend,
       });
@@ -1110,7 +1112,7 @@ export class SoundEngine {
           freqStart: 640,
           freqEnd: 110,
           q: 0.7,
-          volume: 0.56,
+          volume: 0.58,
           dest: this.saturator,
           reverb: this.exteriorSend,
         });
@@ -1133,44 +1135,43 @@ export class SoundEngine {
       }
     } else if (weaponId === '105mm' || weaponId === 'laser') {
       const isLaser = weaponId === 'laser';
-      this.duckEngine(0.32, 0.5);
+      this.duckEngine(0.38, 0.55);
       const played = this.playSample('impact_105mm', {
         now,
-        volume: isLaser ? 0.70 : 0.68,
-        rate: isLaser ? 1.04 + Math.random() * 0.05 : 0.96 + Math.random() * 0.06,
-        maxDuration: isLaser ? 1.45 : (this.isMobileAudio ? 1.85 : 2.3),
-        fadeOut: 0.75,
-        highpassHz: 78,
+        volume: isLaser ? 0.80 : 0.82,
+        rate: isLaser ? 1.04 + Math.random() * 0.05 : 0.94 + Math.random() * 0.06,
+        maxDuration: isLaser ? 1.55 : (this.isMobileAudio ? 2.0 : 2.4),
+        fadeOut: 0.78,
+        highpassHz: 72,
         lowpassHz: Math.min(14000, airCutoff * 1.35),
         pan,
         reverb: this.exteriorSend,
       });
+      // Souffle grave + claquement d'onde de choc audible même sur mobile
       this.playFilteredNoise({
         buffer: this.brownNoiseBuffer,
         start: now,
-        duration: 0.45,
+        duration: 0.50,
         filterType: 'lowpass',
-        freqStart: 500,
-        freqEnd: 95,
-        q: 0.8,
-        volume: this.isMobileAudio ? 0.30 : 0.38,
+        freqStart: 540,
+        freqEnd: 90,
+        q: 0.85,
+        volume: this.isMobileAudio ? 0.40 : 0.44,
         dest: this.saturator,
         reverb: this.isMobileAudio ? null : this.exteriorSend,
       });
-      if (!this.isMobileAudio) {
-        this.playFilteredNoise({
-          buffer: this.noiseBuffer,
-          start: now,
-          duration: 0.16,
-          filterType: 'bandpass',
-          freqStart: 340,
-          freqEnd: 190,
-          q: 1.1,
-          volume: 0.2,
-          dest: this.createSpatialTarget(this.weaponsGain, pan, airCutoff),
-          reverb: this.exteriorSend,
-        });
-      }
+      this.playFilteredNoise({
+        buffer: this.noiseBuffer,
+        start: now,
+        duration: 0.16,
+        filterType: 'bandpass',
+        freqStart: 920,
+        freqEnd: 260,
+        q: 1.0,
+        volume: this.isMobileAudio ? 0.22 : 0.24,
+        dest: this.weaponsGain,
+        reverb: this.exteriorSend,
+      });
       if (!played) {
         this.playFilteredNoise({
           buffer: this.brownNoiseBuffer,
@@ -1180,7 +1181,7 @@ export class SoundEngine {
           freqStart: 520,
           freqEnd: 75,
           q: 0.65,
-          volume: 0.78,
+          volume: 0.80,
           dest: this.saturator,
           reverb: this.exteriorSend,
         });
@@ -1616,52 +1617,113 @@ export class SoundEngine {
   }
 
   /**
-   * Transmission radio VHF réaliste (squelch PTT + bip crypté + voix française optionnelle)
+   * Bip tactique du désignateur FCO lorsqu'un ennemi est montré à l'écran par la voix
    */
-  playRadioTransmission(spokenText = null) {
+  playFcoTargetPing(urgent = false) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (urgent) {
+      this.playTone(1380, 1760, 0.06, 0.10, 'triangle', now);
+      this.playTone(1760, 1760, 0.07, 0.10, 'triangle', now + 0.085);
+    } else {
+      this.playTone(1180, 1520, 0.055, 0.085, 'sine', now);
+      this.playTone(1520, 1520, 0.045, 0.065, 'sine', now + 0.07);
+    }
+  }
+
+  /**
+   * Transmission radio VHF réaliste + voix française FCO (Officier de Contrôle de Tir)
+   * Compatible PC et APK mobile, avec gestion de priorité, anti-chevauchement et squelch PTT.
+   */
+  playRadioTransmission(spokenText = null, { urgent = false, isSpotter = false } = {}) {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
 
+    // 1. Squelch VHF d'ouverture + bip crypté
     this.playFilteredNoise({
       buffer: this.noiseBuffer,
       start: now,
-      duration: 0.085,
+      duration: 0.075,
       filterType: 'bandpass',
-      freqStart: 1950,
-      freqEnd: 1650,
+      freqStart: 2050,
+      freqEnd: 1620,
       q: 2.8,
-      volume: 0.12,
+      volume: 0.11,
       dest: this.masterGain,
     });
-    this.playTone(1480, 1480, 0.035, 0.055, 'sine', now + 0.032);
+    if (isSpotter) {
+      this.playFcoTargetPing(urgent);
+    } else {
+      this.playTone(urgent ? 1660 : 1480, urgent ? 1660 : 1480, 0.038, 0.06, 'sine', now + 0.028);
+    }
 
-    // Sur APK natif Android, SpeechSynthesis WebView détourne parfois l'AudioFocus Android
-    // et provoque des baisses/grésillements sur Web Audio : on garde le squelch VHF + bip propre.
-    if (!this.isNativeApp && spokenText && this.voiceEnabled && 'speechSynthesis' in window) {
+    // 2. Synthèse vocale française FCO (PC + Mobile / Android WebView)
+    if (spokenText && this.voiceEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
-        if (window.speechSynthesis.speaking) return;
-        const utter = new SpeechSynthesisUtterance(spokenText);
+        const synth = window.speechSynthesis;
+        const tsMs = performance.now();
+        const minGapMs = urgent ? 1200 : 3400;
+        if (!urgent && (synth.speaking || tsMs - this._lastVoiceAt < minGapMs)) {
+          return;
+        }
+        if (urgent && synth.speaking) {
+          synth.cancel();
+        }
+        this._lastVoiceAt = tsMs;
+        if (!this._frVoice) this._initVoicePicker();
+
+        // Nettoie les abréviations militaires pour une prononciation française naturelle
+        const cleanSpeech = String(spokenText)
+          .replace(/\[[A-Z0-9]+\]/g, '')
+          .replace(/\b25\s*mm\b/gi, '25 millimètres')
+          .replace(/\b40\s*mm\b/gi, '40 millimètres')
+          .replace(/\b105\s*mm\b/gi, '105 millimètres')
+          .replace(/\bSAM\b/g, 'missile sol air')
+          .replace(/\bRWR\b/g, 'alerte radar')
+          .replace(/\bchar\s+MBT\b/gi, 'char lourd')
+          .replace(/\bMBT\b/g, 'char lourd')
+          .replace(/\bVCI\b/g, 'blindé')
+          .replace(/\bMLRS\b/g, 'lance roquettes')
+          .replace(/\bLZ\b/g, 'zone d\'atterrissage')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const utter = new SpeechSynthesisUtterance(cleanSpeech);
         utter.lang = 'fr-FR';
-        utter.rate = 1.14;
-        utter.pitch = 0.85;
-        utter.volume = 0.48;
-        utter.onend = () => {
+        if (this._frVoice) utter.voice = this._frVoice;
+        utter.rate = urgent ? 1.12 : 1.06;
+        utter.pitch = 0.88;
+        utter.volume = Math.min(0.92, Math.max(0.45, this.masterVolume * 0.92));
+
+        // Baisse brièvement les moteurs pendant la parole pour une voix claire
+        this.duckEngine(0.32, 1.5);
+
+        const finishRadio = () => {
           if (!this.ctx || this.muted) return;
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
           this.playFilteredNoise({
             buffer: this.noiseBuffer,
             start: this.ctx.currentTime,
             duration: 0.055,
             filterType: 'bandpass',
-            freqStart: 2200,
-            freqEnd: 1500,
+            freqStart: 2250,
+            freqEnd: 1450,
             q: 3.0,
-            volume: 0.08,
+            volume: 0.085,
             dest: this.masterGain,
           });
         };
-        window.speechSynthesis.speak(utter);
+        utter.onend = finishRadio;
+        utter.onerror = () => {
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        };
+        synth.speak(utter);
       } catch {
-        // Ignorer si TTS non supporté
+        // Ignorer si TTS non supporté par le navigateur
       }
     }
   }

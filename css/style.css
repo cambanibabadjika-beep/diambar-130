@@ -351,6 +351,84 @@ body.in-combat {
   pointer-events: none;
 }
 
+/* Bandeau Vocal FCO interactif (montre la cible annoncée par la voix, cliquable sur PC & Mobile) */
+.hud-fco-callout {
+  position: fixed;
+  top: 156px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(640px, 92vw);
+  padding: 7px 13px;
+  background: rgba(12, 18, 14, 0.88);
+  border: 1.5px solid #ffd166;
+  color: #fff8e2;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.58), 0 0 18px rgba(255, 209, 102, 0.25);
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.hud-fco-callout:hover {
+  background: rgba(24, 34, 22, 0.94);
+  transform: translateX(-50%) scale(1.02);
+}
+
+.hud-fco-callout.is-urgent {
+  border-color: #ff6654;
+  background: rgba(52, 12, 10, 0.92);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65), 0 0 22px rgba(255, 90, 73, 0.45);
+}
+
+.fco-tag {
+  flex-shrink: 0;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffd166;
+}
+
+.hud-fco-callout.is-urgent .fco-tag {
+  color: #ff8e80;
+}
+
+.fco-text {
+  line-height: 1.25;
+  color: #f4fff8;
+}
+
+.fco-action {
+  flex-shrink: 0;
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  background: rgba(255, 209, 102, 0.2);
+  border: 1px solid rgba(255, 209, 102, 0.65);
+  color: #ffd166;
+}
+
+@media (max-width: 780px), (max-height: 540px) {
+  .hud-fco-callout {
+    top: 86px;
+    padding: 5px 9px;
+    font-size: 10px;
+    gap: 6px;
+  }
+
+  .fco-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
 @keyframes samPulse {
   from { opacity: 0.72; transform: translateX(-50%) scale(0.99); }
   to { opacity: 1; transform: translateX(-50%) scale(1.02); }

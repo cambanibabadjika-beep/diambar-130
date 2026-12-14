@@ -72,6 +72,9 @@ export class GunshipGame {
     this.sysStats = getSystemStats(this.storage.profile.upgrades);
     this.difficulty = DIFFICULTIES.standard;
     this.trackedTarget = null;
+    this.spottedTarget = null;
+    this.spotterCooldown = 3.0;
+    this._announcedEnemyIds = new Set();
     this.killsByWeapon = { '25mm': 0, '40mm': 0, '105mm': 0, other: 0 };
     this.ricochetWarnCooldown = 0;
     this.newMedalsRun = [];
@@ -176,6 +179,9 @@ export class GunshipGame {
     this.missilesFlaredRun = 0;
     this.killsByWeapon = { '25mm': 0, '40mm': 0, '105mm': 0, other: 0 };
     this.trackedTarget = null;
+    this.spottedTarget = null;
+    this.spotterCooldown = 3.2;
+    this._announcedEnemyIds = new Set();
     this.ricochetWarnCooldown = 0;
     this.newMedalsRun = [];
     this.wave = 1;
@@ -297,6 +303,149 @@ export class GunshipGame {
     this.trackedTarget = null;
     this.orbitalCamera.focusOnWorldPoint(new THREE.Vector3(x, 0, z));
     this.audio.playUiClick?.();
+  }
+
+  /**
+   * Oriente immédiatement la caméra vers l'ennemi actuellement désigné par la voix FCO
+   */
+  focusSpottedEnemy() {
+    if (this.state !== 'PLAYING') return;
+    const e = this.spottedTarget?.enemy;
+    if (!e || !e.alive) return;
+    this.trackedTarget = e;
+    this.orbitalCamera.focusOnWorldPoint(new THREE.Vector3(e.x, 0, e.z));
+    this.audio.playAutotrackLock?.(true);
+    this.hud.flashBanner(`CAMÉRA SUR CIBLE FCO · ${this.spottedTarget.shortTag}`);
+  }
+
+  // ==================== OFFICIER DE CONTRÔLE DE TIR (VOIX + POINTEUR ENNEMI) ====================
+
+  getEnemySpotMeta(enemy) {
+    const map = {
+      boss_tank: { spoken: 'char lourd de commandement T-90M', shortTag: 'BOSS T-90M', weapon: '105 MM / AGM', weaponSpoken: '105 mm ou missile laser', prio: 100, urgent: true },
+      sam: { spoken: 'batterie antiaérienne SAM', shortTag: 'SAM AA', weapon: '40 MM / 105 MM', weaponSpoken: '40 mm en priorité', prio: 92, urgent: true },
+      artillery: { spoken: 'lance-roquettes Grad', shortTag: 'GRAD MLRS', weapon: '40 MM / 105 MM', weaponSpoken: '40 mm ou 105 mm', prio: 86, urgent: true },
+      tank: { spoken: 'char blindé', shortTag: 'CHAR T-72', weapon: '105 MM', weaponSpoken: '105 mm', prio: 78, urgent: false },
+      troop_truck: { spoken: 'camion de troupes', shortTag: 'TRANSPORT', weapon: '40 MM', weaponSpoken: '40 mm avant débarquement', prio: 72, urgent: false },
+      bunker: { spoken: 'bunker fortifié', shortTag: 'BUNKER', weapon: '105 MM', weaponSpoken: '105 mm', prio: 68, urgent: false },
+      apc: { spoken: 'blindé VCI', shortTag: 'VCI BLINDÉ', weapon: '40 MM', weaponSpoken: '40 mm', prio: 62, urgent: false },
+      technical: { spoken: 'pick-up armé', shortTag: 'PICK-UP', weapon: '25 MM / 40 MM', weaponSpoken: '25 mm ou 40 mm', prio: 46, urgent: false },
+      rpg: { spoken: 'tireur RPG antichar', shortTag: 'RPG', weapon: '25 MM', weaponSpoken: '25 mm', prio: 42, urgent: false },
+      infantry: { spoken: 'groupe d\'infanterie', shortTag: 'INFANTERIE', weapon: '25 MM', weaponSpoken: '25 mm', prio: 28, urgent: false },
+    };
+    return map[enemy.type] || { spoken: 'cible hostile', shortTag: 'HOSTILE', weapon: '40 MM', weaponSpoken: '40 mm', prio: 30, urgent: false };
+  }
+
+  getSectorText(x, z) {
+    if (Math.hypot(x, z) < 42) return 'au centre';
+    // Nord = -Z, Sud = +Z, Est = +X, Ouest = -X
+    const deg = ((Math.atan2(x, -z) * 180) / Math.PI + 360) % 360;
+    if (deg < 22.5 || deg >= 337.5) return 'au Nord';
+    if (deg < 67.5) return 'au Nord-Est';
+    if (deg < 112.5) return 'à l\'Est';
+    if (deg < 157.5) return 'au Sud-Est';
+    if (deg < 202.5) return 'au Sud';
+    if (deg < 247.5) return 'au Sud-Ouest';
+    if (deg < 292.5) return 'à l\'Ouest';
+    return 'au Nord-Ouest';
+  }
+
+  getScreenCue(enemy) {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const p = this.orbitalCamera.worldToScreen(new THREE.Vector3(enemy.x, 4, enemy.z), w, h);
+    let dx = p.x - w * 0.5;
+    let dy = p.y - h * 0.5;
+    if (!p.visible) { dx = -dx; dy = -dy; }
+    const dist = Math.hypot(dx, dy);
+    if (p.visible && dist < Math.min(w, h) * 0.22) return '';
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      return dx < 0 ? ', à gauche' : ', à droite';
+    }
+    return dy < 0 ? ', vers le haut' : ', vers le bas';
+  }
+
+  spotEnemyTarget(enemy, { forceUrgent = false, dangerNearAlly = false } = {}) {
+    if (!enemy || !enemy.alive) return;
+    const meta = this.getEnemySpotMeta(enemy);
+    const sector = this.getSectorText(enemy.x, enemy.z);
+    const cue = this.getScreenCue(enemy);
+    const urgent = Boolean(forceUrgent || meta.urgent || dangerNearAlly);
+
+    let msg;
+    if (dangerNearAlly) {
+      msg = `Attention ! ${meta.spoken.charAt(0).toUpperCase() + meta.spoken.slice(1)} au contact de nos forces ${sector}${cue} ! Feu au ${meta.weaponSpoken} !`;
+    } else if (enemy.type === 'sam') {
+      msg = `Alerte ! Batterie SAM repérée ${sector}${cue} ! Neutralisez au ${meta.weaponSpoken} !`;
+    } else if (enemy.type === 'boss_tank') {
+      msg = `Contact prioritaire ! Char lourd T-90M ${sector}${cue} ! Passez au ${meta.weaponSpoken} !`;
+    } else if (enemy.type === 'artillery') {
+      msg = `Lance-roquettes Grad repéré ${sector}${cue} ! Détruisez-le au ${meta.weaponSpoken} !`;
+    } else {
+      msg = `Contact ${meta.spoken} ${sector}${cue} — engagez au ${meta.weaponSpoken} !`;
+    }
+
+    const maxTimer = urgent ? 6.8 : 5.8;
+    this.spottedTarget = {
+      enemy,
+      timer: maxTimer,
+      maxTimer,
+      shortTag: meta.shortTag,
+      weaponHint: meta.weapon,
+      sector,
+      text: msg,
+      urgent,
+    };
+    this._announcedEnemyIds.add(enemy.id);
+    this.spotterCooldown = urgent ? 6.5 : 8.2;
+
+    this.hud.showFcoCallout?.(msg, `${meta.shortTag} · ${meta.weapon}`, urgent);
+    this.emitRadio(msg, urgent ? 'danger' : 'alert', true, { urgent, isSpotter: true });
+  }
+
+  updateFcoSpotter(dt) {
+    if (this.spottedTarget) {
+      this.spottedTarget.timer -= dt;
+      if (!this.spottedTarget.enemy || !this.spottedTarget.enemy.alive || this.spottedTarget.timer <= 0) {
+        this.spottedTarget = null;
+        this.hud.hideFcoCallout?.();
+      }
+    }
+
+    this.spotterCooldown = Math.max(0, this.spotterCooldown - dt);
+    if (this.spotterCooldown > 0) return;
+
+    const living = this.entities.enemies.filter((e) => e.alive);
+    if (living.length === 0) return;
+
+    const allyPos = this.entities.getPrimaryAllyPosition();
+
+    // Score chaque ennemi vivant pour désigner la cible la plus utile à montrer au joueur
+    let best = null;
+    let bestScore = -1;
+    let bestNearAlly = false;
+    for (const e of living) {
+      const meta = this.getEnemySpotMeta(e);
+      const distAlly = Math.hypot(e.x - allyPos.x, e.z - allyPos.z);
+      const distAim = Math.hypot(e.x - this.aimGroundPoint.x, e.z - this.aimGroundPoint.z);
+      const isFresh = !this._announcedEnemyIds.has(e.id);
+      const nearAlly = distAlly < 115 && e.type !== 'bunker';
+
+      let s = meta.prio;
+      if (isFresh && meta.prio >= 62) s += 26; // Nouveau blindé / SAM / Grad / Boss
+      if (nearAlly) s += 32;                    // Menace imminente sur les alliés
+      if (distAim > 70) s += 14;                // Hors du centre du viseur : la voix aide à le trouver !
+      if (e.type === 'bunker' && living.some((x) => x.type !== 'bunker')) s -= 28;
+      if (s > bestScore) {
+        bestScore = s;
+        best = e;
+        bestNearAlly = nearAlly;
+      }
+    }
+
+    if (best) {
+      this.spotEnemyTarget(best, { dangerNearAlly: bestNearAlly });
+    }
   }
 
   /**
@@ -478,9 +627,9 @@ export class GunshipGame {
     this.queueWaveGroups(groups, hpMult);
   }
 
-  emitRadio(text, level = 'info', speak = false) {
+  emitRadio(text, level = 'info', speak = false, options = {}) {
     this.hud.addRadioMessage(text, level);
-    this.audio.playRadioTransmission(speak ? text : null);
+    this.audio.playRadioTransmission(speak ? text : null, options);
   }
 
   // ==================== IMPACTS, SCORING & MÉDAILLES ====================
@@ -539,8 +688,14 @@ export class GunshipGame {
       const wKey = weaponId === '25mm' || weaponId === '40mm' || weaponId === '105mm' ? weaponId : 'other';
 
       let wavePoints = 0;
+      let killedSpotted = false;
       for (const e of killed) {
         this.kills++;
+        if (this.spottedTarget?.enemy && this.spottedTarget.enemy.id === e.id) {
+          killedSpotted = true;
+          this.spottedTarget = null;
+          this.hud.hideFcoCallout?.();
+        }
         this.killsByWeapon[wKey] = (this.killsByWeapon[wKey] || 0) + 1;
         if (e.type === 'tank' || e.spec.isBoss) this.tanksKilledRun++;
 
@@ -591,7 +746,11 @@ export class GunshipGame {
         this.hud.spawnFloatingText(screenPos.x, screenPos.y, label, killed.length >= 3);
       }
 
-      if (this.radioCooldown <= 0) {
+      if (killedSpotted) {
+        this.radioCooldown = 4.2;
+        this.spotterCooldown = Math.max(this.spotterCooldown, 4.0);
+        this.emitRadio('Coup au but ! Cible désignée neutralisée !', 'confirm', true, { urgent: false });
+      } else if (this.radioCooldown <= 0) {
         this.radioCooldown = 4.8;
         const pool = killed.length >= 3 ? RADIO_MULTIKILL_CALLOUTS : RADIO_KILL_CALLOUTS;
         const msg = pool[Math.floor(Math.random() * pool.length)];
@@ -922,6 +1081,7 @@ export class GunshipGame {
       },
     });
     this.weapons.update(dt, this.aimGroundPoint);
+    this.updateFcoSpotter(dt);
 
     // Annonce d'atterrissage de l'hélicoptère d'extraction sur la LZ (Mission 3)
     if (
@@ -968,6 +1128,7 @@ export class GunshipGame {
       samThreat,
       activeBoss: this.entities.getActiveBoss(),
       trackedTarget: this.trackedTarget,
+      spottedTarget: this.spottedTarget,
       showLead: this.difficulty.showLead,
       leadTrackRadius: this.sysStats.leadTrackRadius,
       score: this.score,

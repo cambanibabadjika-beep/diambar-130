@@ -252,6 +252,18 @@ class AppController {
       if (e.changedTouches[0]) handleRadarPoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
     }, { passive: false });
 
+    // Bouton bandeau FCO : clique/touche pour centrer instantanément la caméra sur l'ennemi montré par la voix
+    const fcoBtn = document.getElementById('hud-fco-callout');
+    fcoBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.game.focusSpottedEnemy();
+    });
+    fcoBtn?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.game.focusSpottedEnemy();
+    }, { passive: false });
+
     // Boutons rapides HUD haut-droite
     document.getElementById('hud-day-btn')?.addEventListener('click', () => this.game.toggleDayMode());
     document.getElementById('hud-flir-btn')?.addEventListener('click', () => this.game.toggleFlir());
@@ -466,6 +478,13 @@ class AppController {
     document.getElementById('test-snd-rwr')?.addEventListener('click', () => {
       this.audio.unlock();
       this.audio.playRwrLock();
+    });
+    document.getElementById('test-snd-fco')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playRadioTransmission(
+        'Contact char blindé au Nord-Est, à droite — engagez au 105 mm !',
+        { urgent: true, isSpotter: true }
+      );
     });
   }
 

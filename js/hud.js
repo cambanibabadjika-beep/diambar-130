@@ -28,6 +28,9 @@ export class TacticalHUD {
     this.elMuteBtn = document.getElementById('hud-mute-btn');
     this.elTouchControls = document.getElementById('touch-controls');
     this.elSamAlert = document.getElementById('hud-sam-alert');
+    this.elFcoCallout = document.getElementById('hud-fco-callout');
+    this.elFcoTag = document.getElementById('hud-fco-tag');
+    this.elFcoText = document.getElementById('hud-fco-text');
     this.elKillFeed = document.getElementById('hud-kill-feed');
     this.elMedalToast = document.getElementById('hud-medal-toast');
     this.elHullPct = document.getElementById('hud-hull-pct');
@@ -102,7 +105,23 @@ export class TacticalHUD {
     if (this.elRadioFeed) this.elRadioFeed.innerHTML = '';
     if (this.elKillFeed) this.elKillFeed.innerHTML = '';
     if (this.elSamAlert) this.elSamAlert.classList.add('hidden');
+    this.hideFcoCallout();
     this.setObjective(0);
+  }
+
+  showFcoCallout(text, tag = 'FCO · CIBLE', urgent = false) {
+    if (!this.elFcoCallout) return;
+    if (this.elFcoTag) this.elFcoTag.textContent = `🎙 FCO · ${tag}`;
+    if (this.elFcoText) this.elFcoText.textContent = text;
+    this.elFcoCallout.classList.remove('hidden');
+    this.elFcoCallout.classList.toggle('is-urgent', Boolean(urgent));
+  }
+
+  hideFcoCallout() {
+    if (this.elFcoCallout) {
+      this.elFcoCallout.classList.add('hidden');
+      this.elFcoCallout.classList.remove('is-urgent');
+    }
   }
 
   /**
@@ -245,6 +264,7 @@ export class TacticalHUD {
       samThreat = null,
       activeBoss = null,
       trackedTarget = null,
+      spottedTarget = null,
       showLead = true,
       leadTrackRadius = 34,
       score,
@@ -415,7 +435,7 @@ export class TacticalHUD {
 
     // Rendu du Radar Tactique Cliquable (si visible)
     if (this.radarVisible && this.radarCtx) {
-      this.renderTacticalRadar({ camera, entities, world, aimGroundPoint, isBhot, isDay });
+      this.renderTacticalRadar({ camera, entities, world, aimGroundPoint, spottedTarget, isBhot, isDay });
     }
 
     if (this.bannerTimer > 0) {
@@ -460,6 +480,9 @@ export class TacticalHUD {
     }
 
     this.drawEntityMarkers(ctx, camera, entities, world, trackedTarget, inkAlly, inkAlert, inkDim);
+    if (spottedTarget && spottedTarget.enemy && spottedTarget.enemy.alive) {
+      this.drawFcoSpottedTarget(ctx, camera, spottedTarget, reticleScreen, isBhot);
+    }
     if (showLead) {
       this.drawBallisticLeadIndicator(ctx, camera, aimGroundPoint, weapons, entities, leadTrackRadius, ink, inkDim);
     }
@@ -900,6 +923,128 @@ export class TacticalHUD {
     ctx.restore();
   }
 
+  /**
+   * Désignateur visuel FCO : montre directement sur la carte 3D (ou au bord de l'écran si hors champ)
+   * l'ennemi que la voix radio vient d'annoncer au joueur !
+   */
+  drawFcoSpottedTarget(ctx, camera, spotted, reticleScreen, isBhot) {
+    const e = spotted.enemy;
+    if (!e || !e.alive) return;
+
+    this._tmpVec.set(e.x, e.type === 'bunker' ? 9.5 : e.spec.isBoss ? 8 : 5.5, e.z);
+    const p = camera.worldToScreen(this._tmpVec, this.width, this.height);
+    const distM = Math.round(Math.hypot(e.x - camera.gimbal.x, e.z - camera.gimbal.z) * WORLD_SCALE.metersPerUnit);
+
+    const pulse = 0.5 + 0.5 * Math.sin(this.clockBlink * 10);
+    const accent = spotted.urgent
+      ? (isBhot ? '#c61a14' : '#ff5542')
+      : (isBhot ? '#b86200' : '#ffd166');
+    const offscreen = !p.visible || p.x < 36 || p.x > this.width - 36 || p.y < 76 || p.y > this.height - 92;
+
+    if (offscreen) {
+      const cx = this.width * 0.5;
+      const cy = this.height * 0.5;
+      let dx = p.x - cx;
+      let dy = p.y - cy;
+      if (!p.visible) { dx = -dx; dy = -dy; }
+      const ang = Math.atan2(dy, dx);
+      const padX = Math.max(80, this.width * 0.42);
+      const padY = Math.max(70, this.height * 0.34);
+      const ex = cx + Math.cos(ang) * padX;
+      const ey = cy + Math.sin(ang) * padY;
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(ang);
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+      ctx.lineWidth = 1.5;
+      const sz = 11 + pulse * 3;
+      ctx.beginPath();
+      ctx.moveTo(sz, 0);
+      ctx.lineTo(-sz * 0.75, -sz * 0.65);
+      ctx.lineTo(-sz * 0.35, 0);
+      ctx.lineTo(-sz * 0.75, sz * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      const label = `FCO · ${spotted.shortTag} [${spotted.weaponHint}] · ${distM}M`;
+      ctx.font = '800 10px "Consolas", monospace';
+      const tw = ctx.measureText(label).width + 12;
+      const lx = Math.max(tw * 0.5 + 10, Math.min(this.width - tw * 0.5 - 10, ex - Math.cos(ang) * 26));
+      const ly = Math.max(82, Math.min(this.height - 96, ey - Math.sin(ang) * 20));
+      ctx.fillStyle = 'rgba(6, 12, 10, 0.88)';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(lx - tw * 0.5, ly - 10, tw, 20);
+      ctx.strokeRect(lx - tw * 0.5, ly - 10, tw, 20);
+      ctx.fillStyle = accent;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, lx, ly);
+      ctx.restore();
+      return;
+    }
+
+    // Cible visible : ligne pointillée depuis le viseur + onde radar + losange pulsant + badge tactique
+    ctx.save();
+    const rx = reticleScreen?.x ?? this.width * 0.5;
+    const ry = reticleScreen?.y ?? this.height * 0.5;
+    const dRet = Math.hypot(p.x - rx, p.y - ry);
+    if (dRet > 54) {
+      const ux = (p.x - rx) / dRet;
+      const uy = (p.y - ry) / dRet;
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.54;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(rx + ux * 36, ry + uy * 36);
+      ctx.lineTo(p.x - ux * 24, p.y - uy * 24);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+
+    const pingPhase = (this.clockBlink * 1.45) % 1;
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = (1 - pingPhase) * 0.85;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 14 + pingPhase * 28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    const dSize = 18 + pulse * 4;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - dSize);
+    ctx.lineTo(p.x + dSize, p.y);
+    ctx.lineTo(p.x, p.y + dSize);
+    ctx.lineTo(p.x - dSize, p.y);
+    ctx.closePath();
+    ctx.stroke();
+
+    const badge = `▶ FCO · ${spotted.shortTag} · ${spotted.weaponHint}`;
+    ctx.font = '800 10px "Consolas", monospace';
+    const bw = ctx.measureText(badge).width + 12;
+    const by = p.y - dSize - 16;
+    ctx.fillStyle = 'rgba(6, 12, 10, 0.88)';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(p.x - bw * 0.5, by - 9, bw, 18);
+    ctx.strokeRect(p.x - bw * 0.5, by - 9, bw, 18);
+    ctx.fillStyle = accent;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badge, p.x, by);
+    ctx.restore();
+  }
+
   drawInFlightMarkers(ctx, camera, weapons, ink, inkDim, inkAlert) {
     // Avec un temps de vol réel (2 à 11 s), plusieurs obus peuvent viser le même point.
     // Règle d'affichage : un tick discret par obus, mais un seul anneau de compte à rebours
@@ -1211,7 +1356,7 @@ export class TacticalHUD {
   /**
    * Radar Tactique 360° interactif (cliquable pour orienter le gimbal instantanément)
    */
-  renderTacticalRadar({ camera, entities, world, aimGroundPoint, isBhot, isDay }) {
+  renderTacticalRadar({ camera, entities, world, aimGroundPoint, spottedTarget = null, isBhot, isDay }) {
     const c = this.elRadarCanvas;
     const ctx = this.radarCtx;
     if (!c || !ctx) return;
@@ -1385,6 +1530,15 @@ export class TacticalHUD {
       ctx.beginPath();
       ctx.arc(p.x, p.y, isBoss ? 4.4 : major ? 3.2 : 1.8, 0, Math.PI * 2);
       ctx.fill();
+
+      if (spottedTarget?.enemy && spottedTarget.enemy.id === e.id) {
+        const ringR = 5.5 + ((this.clockBlink * 9) % 5);
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // Position actuelle de l'AC-130 + ligne vers le point visé
