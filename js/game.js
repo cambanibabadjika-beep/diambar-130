@@ -83,7 +83,15 @@ export class GunshipGame {
     this.applySettings(this.storage.settings);
     this.setupAttractScene();
     this.handleResize();
-    window.addEventListener('resize', () => this.handleResize());
+    const onViewportChange = () => {
+      this.handleResize();
+      // Sur Android WebView, les nouvelles dimensions après rotation arrivent parfois avec ~120-200 ms de délai
+      clearTimeout(this._resizeTimer);
+      this._resizeTimer = setTimeout(() => this.handleResize(), 180);
+    };
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('orientationchange', onViewportChange);
+    window.visualViewport?.addEventListener('resize', onViewportChange);
 
     this._raf = requestAnimationFrame((ts) => this.loop(ts));
   }
@@ -727,11 +735,15 @@ export class GunshipGame {
   // ==================== BOUCLE PRINCIPALE 60 FPS ====================
 
   handleResize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = Math.max(1, Math.round(window.visualViewport?.width || window.innerWidth));
+    const h = Math.max(1, Math.round(window.visualViewport?.height || window.innerHeight));
     this.flir.resize(w, h);
     this.orbitalCamera.setAspect(w / Math.max(1, h));
     this.hud.resize(w, h);
+    if (this.controls) {
+      this.controls.reticleX = w * 0.5;
+      this.controls.reticleY = h * 0.5;
+    }
   }
 
   loop(now) {

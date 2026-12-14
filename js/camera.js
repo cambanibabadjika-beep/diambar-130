@@ -121,6 +121,10 @@ export class OrbitalCamera {
     this.desiredGimbal.z = Math.max(-this.maxBounds, Math.min(this.maxBounds, point.z));
   }
 
+  rotateOrbit(deltaRad) {
+    this.orbitAngle = (this.orbitAngle + deltaRad) % (Math.PI * 2);
+  }
+
   setShakeMultiplier(mult = 1.0) {
     this.shakeMultiplier = Math.max(0, Math.min(1.5, mult));
   }

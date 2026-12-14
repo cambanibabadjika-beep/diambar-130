@@ -20,12 +20,20 @@ export class ControlManager {
     this.reticleY = window.innerHeight * 0.5;
     this.mouseActive = false;
 
-    // État du pavé tactile gauche (mobile/tablette)
+    // État du pavé tactile (mobile/tablette : 1 doigt = visée, 2 doigts = rotation orbite + pincement zoom)
     this.aimTouchId = null;
     this.lastTouchX = 0;
     this.lastTouchY = 0;
     this.pendingTouchPanX = 0;
     this.pendingTouchPanY = 0;
+    this.pendingOrbitDelta = 0;
+    this.pinchLastDist = null;
+    this.pinchLastMidX = null;
+    this.pinchZoomCooldown = 0;
+
+    if (this.isTouchDevice && typeof document !== 'undefined') {
+      document.body.classList.add('is-touch');
+    }
 
     this.bindDesktopEvents();
     this.bindTouchEvents();
@@ -180,8 +188,20 @@ export class ControlManager {
         if (!this.active) return;
         this.isTouchDevice = true;
         this.mouseActive = false;
+        document.body.classList.add('is-touch');
+
+        // 2 doigts sur la zone de visée : rotation de l'orbite + pincement zoom !
+        if (e.touches.length === 2) {
+          const [t0, t1] = [e.touches[0], e.touches[1]];
+          this.pinchLastDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+          this.pinchLastMidX = (t0.clientX + t1.clientX) * 0.5;
+          this.aimTouchId = null;
+          e.preventDefault();
+          return;
+        }
+
         for (const t of e.changedTouches) {
-          if (this.aimTouchId === null && t.clientX < window.innerWidth * 0.68) {
+          if (this.aimTouchId === null) {
             this.aimTouchId = t.identifier;
             this.lastTouchX = t.clientX;
             this.lastTouchY = t.clientY;
@@ -196,13 +216,35 @@ export class ControlManager {
     window.addEventListener(
       'touchmove',
       (e) => {
-        if (!this.active || this.aimTouchId === null) return;
+        if (!this.active) return;
+
+        // Geste 2 doigts : glissement horizontal = rotation orbite AC-130, pincement = zoom 1X/2X/4X
+        if (e.touches.length === 2 && this.pinchLastDist !== null) {
+          const [t0, t1] = [e.touches[0], e.touches[1]];
+          const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+          const midX = (t0.clientX + t1.clientX) * 0.5;
+          const dMidX = (midX - this.pinchLastMidX) / Math.max(1, window.innerWidth);
+          this.pendingOrbitDelta += dMidX * 2.8;
+
+          const dDist = dist - this.pinchLastDist;
+          if (Math.abs(dDist) > 42 && this.pinchZoomCooldown <= 0) {
+            this.cb.onCycleZoom?.(dDist > 0 ? 1 : -1);
+            this.pinchZoomCooldown = 0.45;
+            this.pinchLastDist = dist;
+          }
+          this.pinchLastMidX = midX;
+          e.preventDefault();
+          return;
+        }
+
+        if (this.aimTouchId === null) return;
         for (const t of e.changedTouches) {
           if (t.identifier === this.aimTouchId) {
-            const dx = (t.clientX - this.lastTouchX) / Math.max(1, window.innerWidth);
-            const dy = (t.clientY - this.lastTouchY) / Math.max(1, window.innerHeight);
-            this.pendingTouchPanX += dx * 1.45;
-            this.pendingTouchPanY += dy * 1.45;
+            const minDim = Math.max(1, Math.min(window.innerWidth, window.innerHeight));
+            const dx = (t.clientX - this.lastTouchX) / minDim;
+            const dy = (t.clientY - this.lastTouchY) / minDim;
+            this.pendingTouchPanX += dx * 1.15;
+            this.pendingTouchPanY += dy * 1.15;
             this.lastTouchX = t.clientX;
             this.lastTouchY = t.clientY;
             e.preventDefault();
@@ -214,6 +256,10 @@ export class ControlManager {
     );
 
     const endTouch = (e) => {
+      if (e.touches.length < 2) {
+        this.pinchLastDist = null;
+        this.pinchLastMidX = null;
+      }
       for (const t of e.changedTouches) {
         if (t.identifier === this.aimTouchId) {
           this.aimTouchId = null;
@@ -282,7 +328,12 @@ export class ControlManager {
       }
     }
 
-    // 3. Déplacement tactile glissé (Mobile / Tablette)
+    // 3. Déplacement tactile glissé + rotation orbite 2 doigts (Mobile / Tablette)
+    if (this.pinchZoomCooldown > 0) this.pinchZoomCooldown -= dt;
+    if (this.pendingOrbitDelta !== 0) {
+      orbitalCamera.rotateOrbit?.(this.pendingOrbitDelta);
+      this.pendingOrbitDelta = 0;
+    }
     if (this.pendingTouchPanX !== 0 || this.pendingTouchPanY !== 0) {
       orbitalCamera.panScreenSpace(this.pendingTouchPanX, this.pendingTouchPanY, 1.15 * this.sensitivity);
       this.pendingTouchPanX = 0;

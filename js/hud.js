@@ -449,11 +449,12 @@ export class TacticalHUD {
     }
     ctx.font = '600 11px "Consolas", "Courier New", monospace';
 
+    const isCompact = this.width < 820 || this.height < 520;
     this.drawCornerBrackets(ctx, inkDim);
     this.drawCompassTape(ctx, telemetry.heading, ink, inkDim);
-    this.drawTelemetryPanel(ctx, telemetry, flirMode, fps, ink, inkDim, inkAlert);
 
-    if (this.width >= 760) {
+    if (!isCompact) {
+      this.drawTelemetryPanel(ctx, telemetry, flirMode, fps, ink, inkDim, inkAlert);
       this.drawOrbitMiniDiagram(ctx, telemetry, ink, inkDim);
       this.drawSensorFooter(ctx, telemetry, ink, inkDim, inkAlert);
     }
@@ -463,7 +464,7 @@ export class TacticalHUD {
       this.drawBallisticLeadIndicator(ctx, camera, aimGroundPoint, weapons, entities, leadTrackRadius, ink, inkDim);
     }
     this.drawInFlightMarkers(ctx, camera, weapons, ink, inkDim, inkAlert);
-    if (this.width >= 520) {
+    if (!isCompact && this.width >= 520) {
       this.drawDistanceScale(ctx, camera, aimGroundPoint, ink, inkDim);
     }
 

@@ -2,14 +2,14 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#060908" />
   <meta name="description" content="SPECTRE-130 — Jeu d'action 3D de soutien aérien AC-130 avec caméra thermique FLIR (White Hot / Black Hot), armement 25/40/105 mm, leurres anti-SAM, radar tactique, Campagne et Survie." />
   <title>DIAMBAR-130 · Appui Aérien · Forces Armées Sénégalaises</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg" />
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="./dist/style.min.css?v=a00c4c51" />
+  <link rel="stylesheet" href="./dist/style.min.css?v=44cbc193" />
 </head>
 <body>
   <!-- Rendu 3D WebGL (Three.js + Shader FLIR AGC) -->
@@ -95,7 +95,7 @@
     <!-- Contrôles tactiles dédiés Mobile / Tablette -->
     <div id="touch-controls">
       <div id="touch-aim-zone">
-        <div class="touch-hint">GLISSER POUR VISER</div>
+        <div class="touch-hint">1 DOIGT = VISER · 2 DOIGTS = ORBITE / ZOOM</div>
       </div>
       <div class="touch-right-pad">
         <div class="touch-aux-row">
@@ -190,7 +190,7 @@
       <div class="senegal-stripe" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="menu-header">
         <div>
-          <div class="brand-eyebrow">FORCES ARMÉES SÉNÉGALAISES · ARMÉE DE L'AIR · BUILD v2.7.0 · a00c4c51</div>
+          <div class="brand-eyebrow">FORCES ARMÉES SÉNÉGALAISES · ARMÉE DE L'AIR · BUILD v2.7.1 · 44cbc193</div>
           <h1 class="brand-title">DIAMBAR-130 <span class="brand-sub-tag">SPECTRE</span></h1>
           <p class="brand-sub">
             Escadron d'Appui Feu Aérien du Sénégal — <em>« On nous tue, on ne nous déshonore pas »</em>. Pilotez les capteurs FLIR, les canons 25/40/105 mm, le missile laser AGM-114 et les leurres IR sur les théâtres sénégalais.
@@ -553,6 +553,6 @@
     </div>
   </section>
 
-  <script type="module" src="./dist/app.min.js?v=a00c4c51"></script>
+  <script type="module" src="./dist/app.min.js?v=44cbc193"></script>
 </body>
 </html>
