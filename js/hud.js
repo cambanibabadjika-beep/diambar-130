@@ -481,7 +481,11 @@ export class TacticalHUD {
 
     this.drawEntityMarkers(ctx, camera, entities, world, trackedTarget, inkAlly, inkAlert, inkDim);
     if (spottedTarget && spottedTarget.enemy && spottedTarget.enemy.alive) {
-      this.drawFcoSpottedTarget(ctx, camera, spottedTarget, reticleScreen, isBhot);
+      try {
+        this.drawFcoSpottedTarget(ctx, camera, spottedTarget, reticleScreen, isBhot);
+      } catch {
+        // Ne jamais interrompre le rendu du réticule de visée
+      }
     }
     if (showLead) {
       this.drawBallisticLeadIndicator(ctx, camera, aimGroundPoint, weapons, entities, leadTrackRadius, ink, inkDim);
@@ -931,9 +935,10 @@ export class TacticalHUD {
     const e = spotted.enemy;
     if (!e || !e.alive) return;
 
-    this._tmpVec.set(e.x, e.type === 'bunker' ? 9.5 : e.spec.isBoss ? 8 : 5.5, e.z);
+    this._tmpVec.set(e.x, e.type === 'bunker' ? 9.5 : e.spec?.isBoss ? 8 : 5.5, e.z);
     const p = camera.worldToScreen(this._tmpVec, this.width, this.height);
-    const distM = Math.round(Math.hypot(e.x - camera.gimbal.x, e.z - camera.gimbal.z) * WORLD_SCALE.metersPerUnit);
+    const refPt = camera.gimbalTarget || camera.desiredGimbal || { x: 0, z: 0 };
+    const distM = Math.round(Math.hypot(e.x - refPt.x, e.z - refPt.z) * WORLD_SCALE.metersPerUnit);
 
     const pulse = 0.5 + 0.5 * Math.sin(this.clockBlink * 10);
     const accent = spotted.urgent
