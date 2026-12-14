@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg" />
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="./dist/style.min.css?v=5cf4bc75" />
+  <link rel="stylesheet" href="./dist/style.min.css?v=45779490" />
 </head>
 <body>
   <!-- Rendu 3D WebGL (Three.js + Shader FLIR AGC) -->
@@ -184,105 +184,109 @@
     </div>
   </div>
 
-  <!-- ==================== MENU PRINCIPAL ==================== -->
-  <section id="screen-menu" class="screen-overlay">
-    <div class="panel">
-      <div class="senegal-stripe" aria-hidden="true"><span></span><span></span><span></span></div>
-      <div class="menu-header">
-        <div>
-          <div class="brand-eyebrow">FORCES ARMÉES SÉNÉGALAISES · ARMÉE DE L'AIR · BUILD v2.7.2 · 5cf4bc75</div>
-          <h1 class="brand-title">DIAMBAR-130 <span class="brand-sub-tag">SPECTRE</span></h1>
-          <p class="brand-sub">
-            Escadron d'Appui Feu Aérien du Sénégal — <em>« On nous tue, on ne nous déshonore pas »</em>. Pilotez les capteurs FLIR, les canons 25/40/105 mm, le missile laser AGM-114 et les leurres IR sur les théâtres sénégalais.
-          </p>
-        </div>
-        <div class="status-cluster">
-          <span id="db-status-badge" class="status-pill offline">CONNEXION…</span>
-          <span class="credits-pill js-credits">250 CR</span>
-          <button id="btn-install-pwa" class="btn btn-ghost hidden" type="button">INSTALLER L'APP (PWA)</button>
+  <!-- ==================== ÉCRAN TITRE / MENU PRINCIPAL ==================== -->
+  <section id="screen-menu" class="screen-overlay menu-title-screen">
+    <div class="title-senegal-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+
+    <!-- Barre supérieure minimale (Opérateur + Crédits + Statut) -->
+    <header class="title-topbar">
+      <div class="title-unit-cluster">
+        <span class="title-unit-badge">FORCES ARMÉES SÉNÉGALAISES · ARMÉE DE L'AIR</span>
+        <div class="title-mini-stats" aria-label="Statistiques carrière">
+          <span>SORTIES <strong id="stat-total-sorties">0</strong></span>
+          <span>CIBLES <strong id="stat-total-kills">0</strong></span>
+          <span>MÉDAILLES <strong id="stat-total-medals">0/10</strong></span>
         </div>
       </div>
 
-      <div class="profile-bar">
-        <div class="callsign-group">
-          <label for="callsign-input">INDICATIF :</label>
-          <input id="callsign-input" class="callsign-input" type="text" maxlength="24" value="OP-SPECTRE" />
-          <button id="btn-save-callsign" class="btn btn-ghost" type="button">SYNCHRONISER</button>
+      <div class="title-operator-cluster">
+        <div class="title-callsign-pill">
+          <label for="callsign-input" class="sr-only">Indicatif opérateur</label>
+          <input id="callsign-input" class="callsign-input title-callsign-input" type="text" maxlength="24" value="OP-SPECTRE" title="Indicatif opérateur" />
+          <button id="btn-save-callsign" class="title-sync-btn" type="button" title="Synchroniser le profil">✓</button>
         </div>
-        <div class="profile-stats">
-          <span>SORTIES : <strong id="stat-total-sorties">0</strong></span>
-          <span>CIBLES : <strong id="stat-total-kills">0</strong></span>
-          <span>MÉDAILLES : <strong id="stat-total-medals">0/10</strong></span>
+        <span class="credits-pill js-credits">250 CR</span>
+        <span id="db-status-badge" class="status-pill offline">CONNEXION…</span>
+        <button id="btn-install-pwa" class="btn btn-ghost title-pwa-btn hidden" type="button">INSTALLER</button>
+      </div>
+    </header>
+
+    <!-- Scène principale : logo + menu jeu épuré à gauche, carte 3D vivante dégagée à droite -->
+    <div class="title-stage">
+      <div class="title-hero-col">
+        <div class="title-logo-block">
+          <div class="title-kicker">APPUI FEU AÉRIEN · AC-130 GUNSHIP</div>
+          <h1 class="title-game-logo">DIAMBAR-130 <span class="brand-sub-tag">SPECTRE</span></h1>
+          <p class="title-motto">« On nous tue, on ne nous déshonore pas »</p>
         </div>
-      </div>
 
-      <div class="difficulty-strip" role="radiogroup" aria-label="Niveau de difficulté">
-        <span class="diff-label">DIFFICULTÉ :</span>
-        <button class="btn btn-ghost diff-btn active js-diff-btn" data-diff="standard" type="button">STANDARD</button>
-        <button class="btn btn-ghost diff-btn js-diff-btn" data-diff="veteran" type="button">VÉTÉRAN (+35% CR)</button>
-        <button class="btn btn-ghost diff-btn js-diff-btn" data-diff="realistic" type="button">RÉALISTE (+75% · SANS LEAD)</button>
-      </div>
+        <!-- Boutons d'action principaux -->
+        <div class="title-play-stack">
+          <button id="btn-menu-campaign" class="title-cta title-cta-primary" type="button">
+            <span class="cta-main"><span class="cta-icon" aria-hidden="true">▶</span> CAMPAGNE</span>
+            <span class="cta-meta">8 OPÉRATIONS · SÉNÉGAL</span>
+          </button>
 
-      <div class="difficulty-strip visual-mode-strip" role="radiogroup" aria-label="Mode caméra visuelle">
-        <span class="diff-label">CAMÉRA / CARTE :</span>
-        <button class="btn btn-ghost diff-btn active js-vis-btn" data-vmode="DAY" type="button">☀ EFFET JOUR (COULEUR)</button>
-        <button class="btn btn-ghost diff-btn js-vis-btn" data-vmode="WHOT" type="button">FLIR WHITE HOT</button>
-        <button class="btn btn-ghost diff-btn js-vis-btn" data-vmode="BHOT" type="button">FLIR BLACK HOT</button>
-      </div>
+          <button id="btn-menu-survival" class="title-cta title-cta-secondary" type="button">
+            <span class="cta-main"><span class="cta-icon" aria-hidden="true">⚡</span> MODE SURVIE</span>
+            <span class="cta-meta">VAGUES INFINIES</span>
+          </button>
+        </div>
 
-      <div class="difficulty-strip visual-mode-strip" role="radiogroup" aria-label="Aperçu des 5 biomes du Sénégal">
-        <span class="diff-label">BIOME 3D LIVE :</span>
-        <button class="btn btn-ghost diff-btn active js-biome-btn" data-biome="dakar" type="button">DAKAR · OCÉAN &amp; PORT</button>
-        <button class="btn btn-ghost diff-btn js-biome-btn" data-biome="casamance" type="button">CASAMANCE · FORÊT</button>
-        <button class="btn btn-ghost diff-btn js-biome-btn" data-biome="ferlo" type="button">FERLO · DUNES &amp; OASIS</button>
-        <button class="btn btn-ghost diff-btn js-biome-btn" data-biome="kedougou" type="button">KÉDOUGOU · MONTS</button>
-        <button class="btn btn-ghost diff-btn js-biome-btn" data-biome="faleme" type="button">FALÉMÉ · VALLÉE</button>
-      </div>
+        <!-- Sélecteur compact de difficulté -->
+        <div class="title-diff-bar" role="radiogroup" aria-label="Niveau de difficulté">
+          <button class="title-seg-btn active js-diff-btn" data-diff="standard" type="button">STANDARD</button>
+          <button class="title-seg-btn js-diff-btn" data-diff="veteran" type="button" title="+35% Crédits">VÉTÉRAN</button>
+          <button class="title-seg-btn js-diff-btn" data-diff="realistic" type="button" title="+75% Crédits · Sans repère de visée">RÉALISTE</button>
+        </div>
 
-      <div class="menu-grid">
-        <button id="btn-menu-campaign" class="menu-action-card featured" type="button">
-          <span class="tag">8 OPÉRATIONS AU SÉNÉGAL · 6 À 9 PHASES</span>
-          <h2>CAMPAGNE SÉNÉGAL</h2>
-          <p>Falémé, Kédougou, Casamance, Ferlo, Dakar, Saloum & Bakel : histoires riches, briefings par zone et radio EMGA.</p>
-        </button>
-
-        <button id="btn-menu-survival" class="menu-action-card featured" type="button">
-          <span class="tag">VEILLE DU SAHEL · LEADERBOARD</span>
-          <h2>MODE SURVIE</h2>
-          <p>Défendez le poste avancé sénégalais contre des vagues infinies de blindés, SAM et Grad MLRS.</p>
-        </button>
-
-        <button id="btn-menu-armory" class="menu-action-card" type="button">
-          <span class="tag">MANUEL DES 5 ARMES · 12 AMÉLIORATIONS</span>
-          <h2>ARMURERIE & MANUEL</h2>
-          <p>Explications détaillées de chaque calibre, cibles idéales, écoute audio et améliorations de bord.</p>
-        </button>
-
-        <button id="btn-menu-medals" class="menu-action-card" type="button">
-          <span class="tag">CARRIÈRE & DÉCORATIONS</span>
-          <h2>MÉDAILLES</h2>
-          <p>Débloquez 10 décorations militaires et empochez des primes de crédits tactiques.</p>
-        </button>
-
-        <button id="btn-menu-leaderboard" class="menu-action-card" type="button">
-          <span class="tag">MYSQL + REPLI HORS-LIGNE</span>
-          <h2>CLASSEMENT</h2>
-          <p>Meilleurs scores Survie & Campagne synchronisés avec la base de données MySQL.</p>
-        </button>
-
-        <button id="btn-menu-settings" class="menu-action-card" type="button">
-          <span class="tag">AUDIO · FLIR · QUALITÉ 60 FPS</span>
-          <h2>PARAMÈTRES & SON</h2>
-          <p>Mixage moteurs/armes, banc d'essai audio 25/40/105 mm, palette thermique et sensibilité.</p>
-        </button>
-
-        <button id="btn-menu-controls" class="menu-action-card" type="button">
-          <span class="tag">PC & MOBILE TACTILE</span>
-          <h2>COMMANDES</h2>
-          <p>Raccourcis clavier/souris, gestes tactiles, radar cliquable et contre-mesures SAM.</p>
-        </button>
+        <!-- Menu secondaire épuré (style menu de jeu) -->
+        <nav class="title-nav-list" aria-label="Menus secondaires">
+          <button id="btn-menu-armory" class="title-nav-btn" type="button">
+            <span>ARMURERIE</span>
+            <span class="nav-hint">5 ARMES · 12 UPGRADES</span>
+          </button>
+          <button id="btn-menu-medals" class="title-nav-btn" type="button">
+            <span>MÉDAILLES</span>
+            <span class="nav-hint">CARRIÈRE</span>
+          </button>
+          <button id="btn-menu-leaderboard" class="title-nav-btn" type="button">
+            <span>CLASSEMENT</span>
+            <span class="nav-hint">SCORES</span>
+          </button>
+          <button id="btn-menu-settings" class="title-nav-btn" type="button">
+            <span>PARAMÈTRES</span>
+            <span class="nav-hint">SON · FLIR · FPS</span>
+          </button>
+          <button id="btn-menu-controls" class="title-nav-btn" type="button">
+            <span>COMMANDES</span>
+            <span class="nav-hint">PC &amp; MOBILE</span>
+          </button>
+        </nav>
       </div>
     </div>
+
+    <!-- Barre inférieure flottante : aperçu en direct des 5 biomes + capteur Jour/FLIR -->
+    <footer class="title-bottombar">
+      <div class="title-build-tag">BUILD v2.7.3 · 45779490</div>
+
+      <div class="title-live-dock">
+        <div class="dock-group" role="radiogroup" aria-label="Aperçu des 5 biomes du Sénégal">
+          <span class="dock-label">ZONE</span>
+          <button class="dock-chip active js-biome-btn" data-biome="dakar" type="button">DAKAR</button>
+          <button class="dock-chip js-biome-btn" data-biome="casamance" type="button">CASAMANCE</button>
+          <button class="dock-chip js-biome-btn" data-biome="ferlo" type="button">FERLO</button>
+          <button class="dock-chip js-biome-btn" data-biome="kedougou" type="button">KÉDOUGOU</button>
+          <button class="dock-chip js-biome-btn" data-biome="faleme" type="button">FALÉMÉ</button>
+        </div>
+        <span class="dock-sep" aria-hidden="true"></span>
+        <div class="dock-group" role="radiogroup" aria-label="Mode caméra visuelle">
+          <button class="dock-chip active js-vis-btn" data-vmode="DAY" type="button">☀ JOUR</button>
+          <button class="dock-chip js-vis-btn" data-vmode="WHOT" type="button">WHOT</button>
+          <button class="dock-chip js-vis-btn" data-vmode="BHOT" type="button">BHOT</button>
+        </div>
+      </div>
+    </footer>
   </section>
 
   <!-- ==================== CAMPAGNE SÉNÉGAL ==================== -->
@@ -553,6 +557,6 @@
     </div>
   </section>
 
-  <script type="module" src="./dist/app.min.js?v=5cf4bc75"></script>
+  <script type="module" src="./dist/app.min.js?v=45779490"></script>
 </body>
 </html>

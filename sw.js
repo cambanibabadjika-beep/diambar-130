@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spectre-130-5cf4bc75';
+const CACHE_NAME = 'spectre-130-45779490';
 
 // Pré-cache : uniquement ce qui est réellement demandé au runtime.
 // Les sources (js/*, css/*, assets/vendor/*) ne sont plus servies au joueur,
