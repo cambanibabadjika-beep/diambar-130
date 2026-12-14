@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DIAMBAR-130</string>
+    <string name="title_activity_main">DIAMBAR-130</string>
+    <string name="package_name">sn.fas.diambar130</string>
+    <string name="custom_url_scheme">sn.fas.diambar130</string>
+</resources>

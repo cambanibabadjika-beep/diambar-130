@@ -1,0 +1,18 @@
+{
+  "name": "diambar-130-android",
+  "version": "2.7.0",
+  "private": true,
+  "description": "DIAMBAR-130 (SPECTRE-130) — Application Android APK 100 % hors-ligne (Capacitor)",
+  "scripts": {
+    "sync:web": "node sync-web.mjs",
+    "cap:sync": "node sync-web.mjs && npx cap sync android",
+    "android:open": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

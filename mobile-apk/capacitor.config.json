@@ -1,0 +1,12 @@
+{
+  "appId": "sn.fas.diambar130",
+  "appName": "DIAMBAR-130",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#060908",
+    "allowMixedContent": false
+  }
+}

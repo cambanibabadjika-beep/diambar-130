@@ -1,0 +1,23 @@
+# Dépendances Node.js
+node_modules/
+mobile-apk/node_modules/
+
+# Fichiers générés / build Android local
+mobile-apk/www/
+mobile-apk/*.apk
+mobile-apk/android/build/
+mobile-apk/android/.gradle/
+mobile-apk/android/local.properties
+
+# Configuration locale & secrets éventuels
+api/config.local.php
+.env
+.env.*
+
+# Dossiers éditeur / système
+.workbuddy-ai/
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db

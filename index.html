@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#060908" />
+  <meta name="description" content="SPECTRE-130 — Jeu d'action 3D de soutien aérien AC-130 avec caméra thermique FLIR (White Hot / Black Hot), armement 25/40/105 mm, leurres anti-SAM, radar tactique, Campagne et Survie." />
+  <title>DIAMBAR-130 · Appui Aérien · Forces Armées Sénégalaises</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
+  <link rel="stylesheet" href="./dist/style.min.css?v=a00c4c51" />
+</head>
+<body>
+  <!-- Rendu 3D WebGL (Three.js + Shader FLIR AGC) -->
+  <canvas id="game-canvas" aria-label="Vue caméra thermique AC-130"></canvas>
+
+  <!-- ==================== HUD EN JEU ==================== -->
+  <div id="hud-layer" class="hidden">
+    <canvas id="hud-canvas"></canvas>
+
+    <!-- Bandeau supérieur HUD -->
+    <div class="hud-top-bar">
+      <div class="hud-box hud-left-stats">
+        <div class="hud-mission-row">
+          <span id="hud-mission-name">BASTION ALPHA</span>
+          <span id="hud-wave" class="hud-label">VAGUE 1</span>
+          <span id="hud-timer" class="hud-label">00:00</span>
+          <span id="hud-objective" class="hud-label hud-objective hidden">OBJ · 0 BUNKER</span>
+          <span id="hud-hull-pct" class="hud-label">COQUE 100%</span>
+        </div>
+        <div class="hud-metrics-row">
+          <span id="hud-score" class="hud-score-val">0</span>
+          <span id="hud-kills" class="hud-label">0 CIBLE</span>
+          <span id="hud-combo" class="combo-badge">COMBO x2</span>
+        </div>
+      </div>
+
+      <div class="hud-box hud-ally-panel">
+        <div class="ally-head">
+          <span id="hud-ally-label">BASE AVANCÉE ALPHA</span>
+          <span id="hud-ally-pct">100%</span>
+        </div>
+        <div class="ally-bar-track">
+          <div id="hud-ally-fill" class="ally-bar-fill"></div>
+        </div>
+      </div>
+
+      <div class="hud-quick-actions">
+        <button id="hud-day-btn" class="hud-mini-btn day-active" type="button">MODE: JOUR [V]</button>
+        <button id="hud-flir-btn" class="hud-mini-btn" type="button">PASSER FLIR [T]</button>
+        <button id="hud-zoom-btn" class="hud-mini-btn" type="button">ZOOM 1X [E]</button>
+        <button id="hud-track-btn" class="hud-mini-btn" type="button">TRACK [C]</button>
+        <button id="hud-radar-btn" class="hud-mini-btn" type="button">RADAR [TAB]</button>
+        <button id="hud-mute-btn" class="hud-mini-btn" type="button">AUDIO ON [M]</button>
+        <button id="hud-pause-btn" class="hud-mini-btn" type="button">PAUSE [ESC]</button>
+      </div>
+    </div>
+
+    <!-- Barre de santé Boss Blindé T-90M -->
+    <div id="hud-boss-bar" class="hud-boss-bar hidden">
+      <div class="boss-head">
+        <span>⚠ BOSS BLINDÉ · CHAR DE COMMANDEMENT T-90M</span>
+        <span id="hud-boss-pct">100%</span>
+      </div>
+      <div class="boss-track">
+        <div id="hud-boss-fill" class="boss-fill"></div>
+      </div>
+    </div>
+
+    <!-- Alarme SAM RWR -->
+    <div id="hud-sam-alert" class="hud-sam-alert hidden">⚠ MISSILE SAM VERROUILLÉ · LARGUEZ LEURRES [F] !</div>
+
+    <!-- Bannière centrale d'annonce -->
+    <div id="hud-banner" class="hud-banner"></div>
+
+    <!-- Toast Médaille Débloquée -->
+    <div id="hud-medal-toast" class="hud-medal-toast"></div>
+
+    <!-- Flux Radio VHF -->
+    <div id="hud-radio-feed" class="hud-radio-feed" aria-live="polite"></div>
+
+    <!-- Kill-Feed Tactique haut-droite -->
+    <div id="hud-kill-feed" class="hud-kill-feed"></div>
+
+    <!-- Radar Tactique 360° Cliquable (bas-droite) -->
+    <div id="hud-radar-wrap" class="hud-radar-wrap" title="Cliquez pour déplacer la caméra sur ce secteur">
+      <div class="radar-head">
+        <span>RADAR AO · 360°</span>
+        <span>CLIC = VISER</span>
+      </div>
+      <canvas id="hud-radar-canvas" width="152" height="152"></canvas>
+    </div>
+
+    <!-- Contrôles tactiles dédiés Mobile / Tablette -->
+    <div id="touch-controls">
+      <div id="touch-aim-zone">
+        <div class="touch-hint">GLISSER POUR VISER</div>
+      </div>
+      <div class="touch-right-pad">
+        <div class="touch-aux-row">
+          <button id="touch-day-btn" class="touch-aux-btn" type="button">JOUR</button>
+          <button id="touch-flir-btn" class="touch-aux-btn" type="button">FLIR</button>
+          <button id="touch-zoom-btn" class="touch-aux-btn" type="button">ZOOM</button>
+          <button id="touch-laser-btn" class="touch-aux-btn touch-laser" type="button">AGM</button>
+          <button id="touch-flare-btn" class="touch-aux-btn touch-flare" type="button">LEURRE</button>
+          <button id="touch-reload-btn" class="touch-aux-btn" type="button">RECH</button>
+        </div>
+        <button id="touch-fire-btn" class="touch-fire-btn" type="button">TIRER</button>
+      </div>
+    </div>
+
+    <!-- Sélecteur d'armes + Leurres IR en bas de l'écran -->
+    <div class="hud-weapons-dock" role="toolbar" aria-label="Sélecteur d'armement">
+      <button id="weapon-btn-25mm" class="weapon-card active" type="button">
+        <div class="weapon-card-top">
+          <span class="weapon-title">25 MM GATLING</span>
+          <span class="weapon-key">1</span>
+        </div>
+        <div class="weapon-meta">
+          <span id="weapon-status-25mm">CHALEUR 0%</span>
+          <span id="weapon-vol-25mm">VOL 3.1s</span>
+        </div>
+        <div class="weapon-meter">
+          <div id="weapon-bar-25mm" class="weapon-meter-fill is-empty"></div>
+        </div>
+      </button>
+
+      <button id="weapon-btn-40mm" class="weapon-card" type="button">
+        <div class="weapon-card-top">
+          <span class="weapon-title">40 MM BOFORS</span>
+          <span class="weapon-key">2</span>
+        </div>
+        <div class="weapon-meta">
+          <span id="weapon-status-40mm">OBUS 4/4</span>
+          <span id="weapon-vol-40mm">VOL 3.6s</span>
+        </div>
+        <div class="weapon-meter">
+          <div id="weapon-bar-40mm" class="weapon-meter-fill"></div>
+        </div>
+      </button>
+
+      <button id="weapon-btn-105mm" class="weapon-card" type="button">
+        <div class="weapon-card-top">
+          <span class="weapon-title">105 MM OBUSIER</span>
+          <span class="weapon-key">3</span>
+        </div>
+        <div class="weapon-meta">
+          <span id="weapon-status-105mm">PRÊT [1/1]</span>
+          <span id="weapon-vol-105mm">VOL 6.5s</span>
+        </div>
+        <div class="weapon-meter">
+          <div id="weapon-bar-105mm" class="weapon-meter-fill"></div>
+        </div>
+      </button>
+
+      <button id="weapon-btn-laser" class="weapon-card weapon-laser-card" type="button">
+        <div class="weapon-card-top">
+          <span class="weapon-title">MISSILE AGM</span>
+          <span class="weapon-key">G</span>
+        </div>
+        <div class="weapon-meta">
+          <span id="weapon-status-laser">PRÊT [G]</span>
+          <span>LASER</span>
+        </div>
+        <div class="weapon-meter">
+          <div id="weapon-bar-laser" class="weapon-meter-fill"></div>
+        </div>
+      </button>
+
+      <button id="weapon-btn-flares" class="weapon-card weapon-flare-card" type="button">
+        <div class="weapon-card-top">
+          <span class="weapon-title">LEURRES IR</span>
+          <span class="weapon-key">F</span>
+        </div>
+        <div class="weapon-meta">
+          <span id="weapon-status-flares">PRÊT [F]</span>
+          <span>ANTI-SAM</span>
+        </div>
+        <div class="weapon-meter">
+          <div id="weapon-bar-flares" class="weapon-meter-fill"></div>
+        </div>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== MENU PRINCIPAL ==================== -->
+  <section id="screen-menu" class="screen-overlay">
+    <div class="panel">
+      <div class="senegal-stripe" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="menu-header">
+        <div>
+          <div class="brand-eyebrow">FORCES ARMÉES SÉNÉGALAISES · ARMÉE DE L'AIR · BUILD v2.7.0 · a00c4c51</div>
+          <h1 class="brand-title">DIAMBAR-130 <span class="brand-sub-tag">SPECTRE</span></h1>
+          <p class="brand-sub">
+            Escadron d'Appui Feu Aérien du Sénégal — <em>« On nous tue, on ne nous déshonore pas »</em>. Pilotez les capteurs FLIR, les canons 25/40/105 mm, le missile laser AGM-114 et les leurres IR sur les théâtres sénégalais.
+          </p>
+        </div>
+        <div class="status-cluster">
+          <span id="db-status-badge" class="status-pill offline">CONNEXION…</span>
+          <span class="credits-pill js-credits">250 CR</span>
+          <button id="btn-install-pwa" class="btn btn-ghost hidden" type="button">INSTALLER L'APP (PWA)</button>
+        </div>
+      </div>
+
+      <div class="profile-bar">
+        <div class="callsign-group">
+          <label for="callsign-input">INDICATIF :</label>
+          <input id="callsign-input" class="callsign-input" type="text" maxlength="24" value="OP-SPECTRE" />
+          <button id="btn-save-callsign" class="btn btn-ghost" type="button">SYNCHRONISER</button>
+        </div>
+        <div class="profile-stats">
+          <span>SORTIES : <strong id="stat-total-sorties">0</strong></span>
+          <span>CIBLES : <strong id="stat-total-kills">0</strong></span>
+          <span>MÉDAILLES : <strong id="stat-total-medals">0/10</strong></span>
+        </div>
+      </div>
+
+      <div class="difficulty-strip" role="radiogroup" aria-label="Niveau de difficulté">
+        <span class="diff-label">DIFFICULTÉ :</span>
+        <button class="btn btn-ghost diff-btn active js-diff-btn" data-diff="standard" type="button">STANDARD</button>
+        <button class="btn btn-ghost diff-btn js-diff-btn" data-diff="veteran" type="button">VÉTÉRAN (+35% CR)</button>
+        <button class="btn btn-ghost diff-btn js-diff-btn" data-diff="realistic" type="button">RÉALISTE (+75% · SANS LEAD)</button>
+      </div>
+
+      <div class="difficulty-strip visual-mode-strip" role="radiogroup" aria-label="Mode caméra visuelle">
+        <span class="diff-label">CAMÉRA / CARTE :</span>
+        <button class="btn btn-ghost diff-btn active js-vis-btn" data-vmode="DAY" type="button">☀ EFFET JOUR (COULEUR)</button>
+        <button class="btn btn-ghost diff-btn js-vis-btn" data-vmode="WHOT" type="button">FLIR WHITE HOT</button>
+        <button class="btn btn-ghost diff-btn js-vis-btn" data-vmode="BHOT" type="button">FLIR BLACK HOT</button>
+      </div>
+
+      <div class="difficulty-strip visual-mode-strip" role="radiogroup" aria-label="Aperçu des 5 biomes du Sénégal">
+        <span class="diff-label">BIOME 3D LIVE :</span>
+        <button class="btn btn-ghost diff-btn active js-biome-btn" data-biome="dakar" type="button">DAKAR · OCÉAN &amp; PORT</button>
+        <button class="btn btn-ghost diff-btn js-biome-btn" data-biome="casamance" type="button">CASAMANCE · FORÊT</button>
+        <button class="btn btn-ghost diff-btn js-biome-btn" data-biome="ferlo" type="button">FERLO · DUNES &amp; OASIS</button>
+        <button class="btn btn-ghost diff-btn js-biome-btn" data-biome="kedougou" type="button">KÉDOUGOU · MONTS</button>
+        <button class="btn btn-ghost diff-btn js-biome-btn" data-biome="faleme" type="button">FALÉMÉ · VALLÉE</button>
+      </div>
+
+      <div class="menu-grid">
+        <button id="btn-menu-campaign" class="menu-action-card featured" type="button">
+          <span class="tag">8 OPÉRATIONS AU SÉNÉGAL · 6 À 9 PHASES</span>
+          <h2>CAMPAGNE SÉNÉGAL</h2>
+          <p>Falémé, Kédougou, Casamance, Ferlo, Dakar, Saloum & Bakel : histoires riches, briefings par zone et radio EMGA.</p>
+        </button>
+
+        <button id="btn-menu-survival" class="menu-action-card featured" type="button">
+          <span class="tag">VEILLE DU SAHEL · LEADERBOARD</span>
+          <h2>MODE SURVIE</h2>
+          <p>Défendez le poste avancé sénégalais contre des vagues infinies de blindés, SAM et Grad MLRS.</p>
+        </button>
+
+        <button id="btn-menu-armory" class="menu-action-card" type="button">
+          <span class="tag">MANUEL DES 5 ARMES · 12 AMÉLIORATIONS</span>
+          <h2>ARMURERIE & MANUEL</h2>
+          <p>Explications détaillées de chaque calibre, cibles idéales, écoute audio et améliorations de bord.</p>
+        </button>
+
+        <button id="btn-menu-medals" class="menu-action-card" type="button">
+          <span class="tag">CARRIÈRE & DÉCORATIONS</span>
+          <h2>MÉDAILLES</h2>
+          <p>Débloquez 10 décorations militaires et empochez des primes de crédits tactiques.</p>
+        </button>
+
+        <button id="btn-menu-leaderboard" class="menu-action-card" type="button">
+          <span class="tag">MYSQL + REPLI HORS-LIGNE</span>
+          <h2>CLASSEMENT</h2>
+          <p>Meilleurs scores Survie & Campagne synchronisés avec la base de données MySQL.</p>
+        </button>
+
+        <button id="btn-menu-settings" class="menu-action-card" type="button">
+          <span class="tag">AUDIO · FLIR · QUALITÉ 60 FPS</span>
+          <h2>PARAMÈTRES & SON</h2>
+          <p>Mixage moteurs/armes, banc d'essai audio 25/40/105 mm, palette thermique et sensibilité.</p>
+        </button>
+
+        <button id="btn-menu-controls" class="menu-action-card" type="button">
+          <span class="tag">PC & MOBILE TACTILE</span>
+          <h2>COMMANDES</h2>
+          <p>Raccourcis clavier/souris, gestes tactiles, radar cliquable et contre-mesures SAM.</p>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== CAMPAGNE SÉNÉGAL ==================== -->
+  <section id="screen-campaign" class="screen-overlay hidden">
+    <div class="panel panel-wide">
+      <div class="senegal-stripe" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="section-header">
+        <div>
+          <div class="brand-eyebrow">ÉTAT-MAJOR GÉNÉRAL DES ARMÉES · RÉPUBLIQUE DU SÉNÉGAL</div>
+          <h2>CAMPAGNE — 8 OPÉRATIONS INTERARMÉES</h2>
+        </div>
+        <button class="btn btn-ghost js-back-menu" type="button">RETOUR MENU</button>
+      </div>
+      <div id="campaign-grid" class="campaign-grid"></div>
+    </div>
+  </section>
+
+  <!-- ==================== DOSSIER BRIEFING TACTIQUE OPORD ==================== -->
+  <section id="screen-briefing" class="screen-overlay hidden">
+    <div class="panel panel-wide">
+      <div class="senegal-stripe" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div id="briefing-content"></div>
+    </div>
+  </section>
+
+  <!-- ==================== ARMURERIE & MANUEL DES ARMES ==================== -->
+  <section id="screen-armory" class="screen-overlay hidden">
+    <div class="panel panel-wide">
+      <div class="senegal-stripe" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="section-header">
+        <div>
+          <div class="brand-eyebrow">ARMÉE DE L'AIR DU SÉNÉGAL · ARSENAL EMBARQUÉ</div>
+          <h2>ARMURERIE — EXPLICATION DES ARMES & AMÉLIORATIONS</h2>
+        </div>
+        <div class="armory-actions">
+          <span class="credits-pill js-credits">0 CR</span>
+          <button class="btn btn-ghost js-back-menu" type="button">RETOUR MENU</button>
+        </div>
+      </div>
+
+      <div class="armory-tabs" role="tablist">
+        <button class="btn btn-ghost armory-tab active js-armory-tab" data-tab="all" type="button">VUE COMPLÈTE</button>
+        <button class="btn btn-ghost armory-tab js-armory-tab" data-tab="guide" type="button">MANUEL DES 5 ARMES</button>
+        <button class="btn btn-ghost armory-tab js-armory-tab" data-tab="upgrades" type="button">AMÉLIORATIONS (12)</button>
+      </div>
+
+      <div id="armory-guide-section" class="armory-section">
+        <div class="armory-section-title">MANUEL TECHNIQUE & DOCTRINE D'EMPLOI DE L'ARMEMENT</div>
+        <div id="armory-weapons-guide" class="weapon-guide-grid"></div>
+      </div>
+
+      <div id="armory-upgrades-section" class="armory-section">
+        <div class="armory-section-title">AMÉLIORATIONS DES CALIBRES & SYSTÈMES DE BORD</div>
+        <div id="armory-grid" class="armory-grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MÉDAILLES & CARRIÈRE ==================== -->
+  <section id="screen-medals" class="screen-overlay hidden">
+    <div class="panel">
+      <div class="section-header">
+        <h2>DOSSIER CARRIÈRE & MÉDAILLES</h2>
+        <button class="btn btn-ghost js-back-menu" type="button">RETOUR MENU</button>
+      </div>
+      <div id="career-summary" class="debrief-grid career-grid"></div>
+      <div id="medals-grid" class="medals-grid"></div>
+    </div>
+  </section>
+
+  <!-- ==================== CLASSEMENT ==================== -->
+  <section id="screen-leaderboard" class="screen-overlay hidden">
+    <div class="panel">
+      <div class="section-header">
+        <h2>CLASSEMENT TACTIQUE</h2>
+        <button class="btn btn-ghost js-back-menu" type="button">RETOUR MENU</button>
+      </div>
+      <div class="lb-tabs">
+        <div class="lb-tab-group">
+          <button class="btn btn-ghost lb-tab active js-lb-tab" data-mode="survival" type="button">MODE SURVIE</button>
+          <button class="btn btn-ghost lb-tab js-lb-tab" data-mode="campaign" type="button">MODE CAMPAGNE</button>
+        </div>
+        <span id="lb-source" class="lb-source">SOURCE : —</span>
+      </div>
+      <table class="lb-table">
+        <thead>
+          <tr>
+            <th>RANG</th>
+            <th>INDICATIF</th>
+            <th>SCORE</th>
+            <th>VAGUE / OP</th>
+            <th>CIBLES</th>
+            <th>PRÉCISION</th>
+          </tr>
+        </thead>
+        <tbody id="leaderboard-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ==================== PARAMÈTRES & BANC D'ESSAI AUDIO ==================== -->
+  <section id="screen-settings" class="screen-overlay hidden">
+    <div class="panel">
+      <div class="section-header">
+        <h2>PARAMÈTRES · AUDIO, OPTIQUE FLIR & PERFORMANCE</h2>
+        <button class="btn btn-ghost js-back-menu" type="button">RETOUR</button>
+      </div>
+      <div class="settings-grid">
+        <div class="controls-card">
+          <h3>MIXAGE AUDIO MILITAIRE</h3>
+          <label class="setting-row">
+            <span>Volume Général <strong id="val-master-vol">90%</strong></span>
+            <input id="set-master-vol" type="range" min="0" max="100" value="90" />
+          </label>
+          <label class="setting-row">
+            <span>Volume Armes & Explosions <strong id="val-weapons-vol">100%</strong></span>
+            <input id="set-weapons-vol" type="range" min="0" max="120" value="100" />
+          </label>
+          <label class="setting-row">
+            <span>Moteurs Turboprop C-130 <strong id="val-engine-vol">85%</strong></span>
+            <input id="set-engine-vol" type="range" min="0" max="100" value="85" />
+          </label>
+          <label class="setting-check">
+            <input id="set-voice" type="checkbox" checked />
+            <span>Communications vocales radio VHF (Français)</span>
+          </label>
+
+          <div class="sound-bench">
+            <div class="bench-title">BANC D'ESSAI AUDIO EN DIRECT</div>
+            <div class="bench-btns">
+              <button id="test-snd-25mm" class="btn btn-ghost" type="button">RAFALE 25 MM</button>
+              <button id="test-snd-40mm" class="btn btn-ghost" type="button">BOFORS 40 MM</button>
+              <button id="test-snd-105mm" class="btn btn-primary" type="button">OBUSIER 105 MM</button>
+              <button id="test-snd-laser" class="btn btn-ghost" type="button">MISSILE AGM</button>
+              <button id="test-snd-flares" class="btn btn-ghost" type="button">LEURRES IR</button>
+              <button id="test-snd-rwr" class="btn btn-danger" type="button">ALARME SAM</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-card">
+          <h3>OPTIQUE FLIR, CAMÉRA & PERFORMANCES</h3>
+          <label class="setting-row">
+            <span>Sensibilité de visée <strong id="val-sensitivity">100%</strong></span>
+            <input id="set-sensitivity" type="range" min="50" max="180" value="100" />
+          </label>
+          <label class="setting-row">
+            <span>Mode Caméra (Jour / FLIR)</span>
+            <select id="set-visual-mode" class="setting-select">
+              <option value="DAY">Effet Jour Couleur (Optique EO)</option>
+              <option value="WHOT">FLIR Thermique — White Hot</option>
+              <option value="BHOT">FLIR Thermique — Black Hot</option>
+            </select>
+          </label>
+          <label class="setting-row">
+            <span>Palette Capteur FLIR</span>
+            <select id="set-palette" class="setting-select">
+              <option value="classic">FLIR Militaire Classique (Blanc/Noir)</option>
+              <option value="phosphor">Phosphore Vert Nocturne</option>
+              <option value="amber">Thermique Ambre Tactique</option>
+            </select>
+          </label>
+          <label class="setting-row">
+            <span>Secousses Caméra & Recul</span>
+            <select id="set-shake" class="setting-select">
+              <option value="1">Normal (Réaliste)</option>
+              <option value="0.5">Réduit (50%)</option>
+              <option value="0">Désactivé</option>
+            </select>
+          </label>
+          <label class="setting-row">
+            <span>Qualité Graphique WebGL</span>
+            <select id="set-quality" class="setting-select">
+              <option value="high">Haute (HiDPI)</option>
+              <option value="balanced">Équilibrée</option>
+              <option value="performance">Performance (Mobile 60 FPS)</option>
+            </select>
+          </label>
+          <label class="setting-check">
+            <input id="set-radar" type="checkbox" checked />
+            <span>Afficher le Radar Tactique 360° cliquable</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== COMMANDES ==================== -->
+  <section id="screen-controls" class="screen-overlay hidden">
+    <div class="panel">
+      <div class="section-header">
+        <h2>COMMANDES & DOCTRINE D'ENGAGEMENT</h2>
+        <button class="btn btn-ghost js-back-menu" type="button">RETOUR MENU</button>
+      </div>
+      <div class="controls-grid">
+        <div class="controls-card">
+          <h3>ORDINATEUR (CLAVIER & SOURIS)</h3>
+          <div class="control-row"><span>Visée libre & suivi caméra</span><kbd>SOURIS / ZQSD</kbd></div>
+          <div class="control-row"><span>Tirer (maintenir pour 25 mm)</span><kbd>CLIC GAUCHE</kbd></div>
+          <div class="control-row"><span>Changer d'arme (25 / 40 / 105 mm)</span><kbd>1 · 2 · 3 / MOLETTE</kbd></div>
+          <div class="control-row"><span>Bascule Effet Jour (Couleur) / FLIR</span><kbd>V</kbd></div>
+          <div class="control-row"><span>Vision thermique White Hot / Black Hot</span><kbd>T</kbd></div>
+          <div class="control-row"><span>Zoom optique (x1 · x2 · x4)</span><kbd>CLIC DROIT / E / ESPACE</kbd></div>
+          <div class="control-row"><span>Tir Missile Guidé Laser AGM-114</span><kbd>G / 4</kbd></div>
+          <div class="control-row"><span>Verrouillage Caméra Autotrack</span><kbd>C</kbd></div>
+          <div class="control-row"><span>Larguer leurres anti-SAM</span><kbd>F</kbd></div>
+          <div class="control-row"><span>Afficher / Masquer Radar 360°</span><kbd>TAB</kbd></div>
+          <div class="control-row"><span>Rechargement manuel · Pause · Audio</span><kbd>R · ESC · M</kbd></div>
+        </div>
+        <div class="controls-card">
+          <h3>MOBILE & DOCTRINE TACTIQUE</h3>
+          <div class="control-row"><span>Déplacer le viseur</span><kbd>GLISSER GAUCHE</kbd></div>
+          <div class="control-row"><span>Tir / Leurres / Zoom / FLIR</span><kbd>BOUTONS DROITE</kbd></div>
+          <div class="control-row"><span>Déplacement rapide caméra</span><kbd>CLIC SUR RADAR</kbd></div>
+          <div class="control-row"><span>Cibles en mouvement</span><kbd>VISER REPÈRE LEAD</kbd></div>
+          <div class="control-row"><span>Alerte RWR Missile SAM</span><kbd>LEURRES [F] IMMÉDIAT</kbd></div>
+          <div class="control-row"><span>Dépôts [CARB.] & Blindés</span><kbd>EXPLOSIONS EN CHAÎNE</kbd></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== PAUSE ==================== -->
+  <section id="screen-pause" class="screen-overlay hidden">
+    <div class="panel panel-narrow">
+      <div class="brand-eyebrow">OPÉRATION EN PAUSE</div>
+      <h2 class="pause-title">ORBITE EN ATTENTE</h2>
+      <div class="action-row action-row-start">
+        <button id="btn-resume" class="btn btn-primary" type="button">REPRENDRE</button>
+        <button id="btn-pause-settings" class="btn btn-ghost" type="button">PARAMÈTRES</button>
+        <button id="btn-restart" class="btn btn-ghost" type="button">RECOMMENCER</button>
+        <button id="btn-quit-menu" class="btn btn-danger" type="button">QUITTER AU MENU</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== DÉBRIEFING ==================== -->
+  <section id="screen-debrief" class="screen-overlay hidden">
+    <div class="panel panel-narrow">
+      <div class="debrief-header-row">
+        <div>
+          <div class="brand-eyebrow">RAPPORT DE SORTIE SPECTRE-130</div>
+          <h2 id="debrief-title" class="debrief-win">MISSION ACCOMPLIE</h2>
+          <p id="debrief-subtitle" class="brand-sub debrief-subtitle"></p>
+        </div>
+        <div id="debrief-grade" class="debrief-grade grade-S">S</div>
+      </div>
+
+      <div class="debrief-grid">
+        <div class="debrief-stat"><span>SCORE FINAL</span><strong id="debrief-score">0</strong></div>
+        <div class="debrief-stat"><span>CIBLES DÉTRUITES</span><strong id="debrief-kills">0</strong></div>
+        <div class="debrief-stat"><span>PRÉCISION</span><strong id="debrief-accuracy">0%</strong></div>
+        <div class="debrief-stat"><span>VAGUE ATTEINTE</span><strong id="debrief-wave">1</strong></div>
+        <div class="debrief-stat"><span>INTÉGRITÉ ALLIÉE</span><strong id="debrief-ally">100%</strong></div>
+        <div class="debrief-stat"><span>CRÉDITS GAGNÉS</span><strong id="debrief-credits" class="debrief-credits">+0 CR</strong></div>
+      </div>
+
+      <div id="debrief-weapons" class="debrief-weapons"></div>
+
+      <div id="debrief-medals" class="debrief-medals hidden"></div>
+
+      <div class="action-row">
+        <button id="btn-debrief-next" class="btn btn-primary hidden" type="button">MISSION SUIVANTE</button>
+        <button id="btn-debrief-retry" class="btn btn-primary" type="button">REJOUER</button>
+        <button id="btn-debrief-armory" class="btn btn-ghost" type="button">ARMURERIE</button>
+        <button class="btn btn-ghost js-back-menu" type="button">MENU PRINCIPAL</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./dist/app.min.js?v=a00c4c51"></script>
+</body>
+</html>

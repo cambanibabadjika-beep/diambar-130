@@ -1,0 +1,33 @@
+{
+  "name": "SPECTRE-130 — Soutien Aérien AC-130",
+  "short_name": "SPECTRE-130",
+  "description": "Simulateur tactique 3D de soutien aérien rapproché AC-130 avec caméra thermique FLIR (White Hot / Black Hot), armements 25mm/40mm/105mm, Campagne et Survie.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#060908",
+  "theme_color": "#060908",
+  "lang": "fr",
+  "categories": ["games", "action"],
+  "icons": [
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

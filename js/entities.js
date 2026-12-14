@@ -1,0 +1,1554 @@
+// SPECTRE-130 — Entités 3D thermiques réalistes (Infanterie tactique, RPG avec backblast, Pick-up, VCI, Char lourd,
+// Bunker, Convoi Allié avec tirs de riposte, traînées de poussière et fumée d'épaves).
+
+import * as THREE from '../assets/vendor/three.module.js';
+import { ENEMY_TYPES } from './config.js';
+import { makeThermalMaterial, makeHotMaterial } from './world.js';
+
+let nextEntityId = 1;
+
+function lerpAngle(a, b, t) {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+function tagEntityDay(mat, dayHex, dayEmissiveHex = 0x000000) {
+  mat.userData.dayColor = new THREE.Color(dayHex);
+  mat.userData.dayEmissive = new THREE.Color(dayEmissiveHex);
+  return mat;
+}
+
+export class EntityManager {
+  constructor(scene) {
+    this.scene = scene;
+    this.group = new THREE.Group();
+    this.scene.add(this.group);
+
+    this.visualMode = 'DAY';
+    this.enemies = [];
+    this.allies = [];
+    this.enemyProjectiles = [];
+    this.pendingSalvos = [];
+    this.incomingSams = [];
+    this.allyTracers = [];
+    this.wrecks = [];
+    this.muzzleFlashes = [];
+    this.extractionChopper = null;
+    this.elapsed = 0;
+
+    this.geoBox = new THREE.BoxGeometry(1, 1, 1);
+    this.geoCyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
+    this.geoSphere = new THREE.SphereGeometry(0.5, 7, 7);
+    this.geoOct = new THREE.OctahedronGeometry(1, 0);
+    this.sharedGeometries = new Set([this.geoBox, this.geoCyl, this.geoSphere, this.geoOct]);
+  }
+
+  disposeSubtree(root) {
+    if (!root) return;
+    root.traverse((obj) => {
+      if (obj.geometry && !this.sharedGeometries.has(obj.geometry)) {
+        obj.geometry.dispose?.();
+      }
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) m.dispose?.();
+      }
+    });
+  }
+
+  clear() {
+    while (this.group.children.length > 0) {
+      const child = this.group.children[0];
+      this.group.remove(child);
+      this.disposeSubtree(child);
+    }
+    this.enemies = [];
+    this.allies = [];
+    this.enemyProjectiles = [];
+    this.pendingSalvos = [];
+    this.incomingSams = [];
+    this.allyTracers = [];
+    this.wrecks = [];
+    this.muzzleFlashes = [];
+    this.extractionChopper = null;
+  }
+
+  applyMaterialMode(root, isDay) {
+    if (!root) return;
+    root.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (isDay) {
+          if (m.userData.dayColor && m.color) m.color.copy(m.userData.dayColor);
+          if (m.userData.dayEmissive && m.emissive) m.emissive.copy(m.userData.dayEmissive);
+        } else {
+          if (m.userData.flirColor && m.color) m.color.copy(m.userData.flirColor);
+          if (m.userData.flirEmissive && m.emissive) m.emissive.copy(m.userData.flirEmissive);
+        }
+      }
+    });
+  }
+
+  setVisualMode(mode = 'DAY') {
+    this.visualMode = mode === 'DAY' ? 'DAY' : mode === 'BHOT' ? 'BHOT' : 'WHOT';
+    this.applyMaterialMode(this.group, this.visualMode === 'DAY');
+  }
+
+  // ==================== MODÈLES 3D THERMIQUES & EFFET JOUR ====================
+
+  buildEnemyMesh(typeId) {
+    const root = new THREE.Group();
+    const spec = ENEMY_TYPES[typeId];
+    const isFoot = typeId === 'infantry' || typeId === 'rpg';
+    const isBoss = typeId === 'boss_tank';
+    const bodyMat = tagEntityDay(
+      makeHotMaterial(spec.heat),
+      isFoot ? 0x6b563e : isBoss ? 0x3b352c : typeId === 'sam' ? 0x685a46 : 0x8e7758
+    );
+    const warmMat = tagEntityDay(
+      makeThermalMaterial(0.66),
+      isBoss ? 0x4b4236 : typeId === 'bunker' ? 0x887f70 : 0x7c684d
+    );
+    const hotEngineMat = tagEntityDay(
+      makeHotMaterial(1.0),
+      isFoot ? 0x52402c : 0x34383a
+    );
+    const darkMat = tagEntityDay(makeThermalMaterial(0.26), 0x26282a);
+
+    let turret = null;
+    let legs = null;
+
+    if (typeId === 'infantry' || typeId === 'rpg') {
+      const torso = new THREE.Mesh(this.geoBox, bodyMat);
+      torso.scale.set(1.05, 1.55, 0.72);
+      torso.position.y = 2.05;
+
+      const head = new THREE.Mesh(this.geoSphere, hotEngineMat);
+      head.scale.set(0.8, 0.8, 0.8);
+      head.position.y = 3.25;
+
+      const legL = new THREE.Mesh(this.geoBox, bodyMat);
+      legL.scale.set(0.38, 1.25, 0.42);
+      legL.position.set(-0.28, 0.65, 0);
+
+      const legR = new THREE.Mesh(this.geoBox, bodyMat);
+      legR.scale.set(0.38, 1.25, 0.42);
+      legR.position.set(0.28, 0.65, 0);
+
+      legs = [legL, legR];
+      root.add(torso, head, legL, legR);
+
+      if (typeId === 'rpg') {
+        const tube = new THREE.Mesh(this.geoCyl, hotEngineMat);
+        tube.rotation.x = Math.PI / 2;
+        tube.scale.set(0.32, 3.2, 0.32);
+        tube.position.set(0.55, 2.55, 0.55);
+        root.add(tube);
+      } else {
+        const rifle = new THREE.Mesh(this.geoBox, warmMat);
+        rifle.scale.set(0.22, 0.25, 1.9);
+        rifle.position.set(0.42, 2.1, 0.65);
+        root.add(rifle);
+      }
+    } else if (typeId === 'technical') {
+      const chassis = new THREE.Mesh(this.geoBox, warmMat);
+      chassis.scale.set(3.4, 1.4, 7.2);
+      chassis.position.y = 1.2;
+
+      const cabin = new THREE.Mesh(this.geoBox, bodyMat);
+      cabin.scale.set(3.1, 1.35, 2.7);
+      cabin.position.set(0, 2.4, 0.6);
+
+      const hood = new THREE.Mesh(this.geoBox, hotEngineMat);
+      hood.scale.set(2.9, 0.5, 2.2);
+      hood.position.set(0, 1.95, 2.3);
+
+      turret = new THREE.Group();
+      turret.position.set(0, 2.6, -1.6);
+      const gun = new THREE.Mesh(this.geoBox, hotEngineMat);
+      gun.scale.set(0.45, 0.45, 2.6);
+      gun.position.set(0, 0.45, 0.8);
+      turret.add(gun);
+
+      root.add(chassis, cabin, hood, turret);
+    } else if (typeId === 'apc') {
+      const hull = new THREE.Mesh(this.geoBox, warmMat);
+      hull.scale.set(4.5, 2.1, 9.2);
+      hull.position.y = 1.65;
+
+      const engineDeck = new THREE.Mesh(this.geoBox, hotEngineMat);
+      engineDeck.scale.set(3.6, 0.45, 2.8);
+      engineDeck.position.set(0, 2.75, -2.6);
+
+      for (const sx of [-2.35, 2.35]) {
+        for (const sz of [-3.0, 0, 3.0]) {
+          const w = new THREE.Mesh(this.geoCyl, darkMat);
+          w.rotation.z = Math.PI / 2;
+          w.scale.set(1.5, 0.7, 1.5);
+          w.position.set(sx, 0.8, sz);
+          root.add(w);
+        }
+      }
+
+      turret = new THREE.Group();
+      turret.position.set(0, 3.1, 0.8);
+      const tBody = new THREE.Mesh(this.geoBox, bodyMat);
+      tBody.scale.set(2.8, 1.25, 3.2);
+      const barrel = new THREE.Mesh(this.geoCyl, hotEngineMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.scale.set(0.32, 4.6, 0.32);
+      barrel.position.set(0, 0.15, 3.1);
+      turret.add(tBody, barrel);
+
+      root.add(hull, engineDeck, turret);
+    } else if (typeId === 'tank') {
+      const hull = new THREE.Mesh(this.geoBox, warmMat);
+      hull.scale.set(5.8, 2.2, 10.6);
+      hull.position.y = 1.5;
+
+      for (const sx of [-2.9, 2.9]) {
+        const track = new THREE.Mesh(this.geoBox, darkMat);
+        track.scale.set(1.25, 1.75, 11.2);
+        track.position.set(sx, 0.9, 0);
+        root.add(track);
+      }
+
+      const engine = new THREE.Mesh(this.geoBox, hotEngineMat);
+      engine.scale.set(4.4, 0.55, 3.2);
+      engine.position.set(0, 2.7, -3.2);
+
+      turret = new THREE.Group();
+      turret.position.set(0, 3.35, 0.4);
+      const tHead = new THREE.Mesh(this.geoBox, bodyMat);
+      tHead.scale.set(4.1, 1.55, 5.1);
+      const cannon = new THREE.Mesh(this.geoCyl, hotEngineMat);
+      cannon.rotation.x = Math.PI / 2;
+      cannon.scale.set(0.42, 7.8, 0.42);
+      cannon.position.set(0, 0.1, 5.4);
+      turret.add(tHead, cannon);
+
+      root.add(hull, engine, turret);
+    } else if (typeId === 'sam') {
+      // Batterie antiaérienne mobile SAM (châssis camion + radar rotatif + 2 tubes missiles inclinés)
+      const hull = new THREE.Mesh(this.geoBox, warmMat);
+      hull.scale.set(4.2, 2.0, 8.8);
+      hull.position.y = 1.5;
+
+      const cab = new THREE.Mesh(this.geoBox, bodyMat);
+      cab.scale.set(3.8, 1.8, 2.8);
+      cab.position.set(0, 2.8, 2.5);
+
+      turret = new THREE.Group();
+      turret.position.set(0, 3.0, -1.4);
+
+      const radar = new THREE.Mesh(this.geoBox, hotEngineMat);
+      radar.scale.set(3.4, 1.4, 0.55);
+      radar.position.set(0, 2.2, 0);
+
+      for (const sx of [-1.25, 1.25]) {
+        const tube = new THREE.Mesh(this.geoCyl, hotEngineMat);
+        tube.rotation.x = Math.PI / 4;
+        tube.scale.set(0.68, 5.2, 0.68);
+        tube.position.set(sx, 1.2, -0.4);
+        turret.add(tube);
+      }
+      turret.add(radar);
+      root.add(hull, cab, turret);
+    } else if (typeId === 'artillery') {
+      // Camion lance-roquettes multiple BM-21 Grad MLRS
+      const hull = new THREE.Mesh(this.geoBox, warmMat);
+      hull.scale.set(4.3, 1.9, 9.6);
+      hull.position.y = 1.5;
+
+      const cab = new THREE.Mesh(this.geoBox, bodyMat);
+      cab.scale.set(3.9, 1.9, 3.1);
+      cab.position.set(0, 2.8, 2.8);
+
+      const engine = new THREE.Mesh(this.geoBox, hotEngineMat);
+      engine.scale.set(3.4, 0.5, 2.2);
+      engine.position.set(0, 2.4, 4.0);
+
+      turret = new THREE.Group();
+      turret.position.set(0, 3.1, -1.9);
+      const rack = new THREE.Mesh(this.geoBox, hotEngineMat);
+      rack.scale.set(3.4, 1.9, 4.8);
+      rack.rotation.x = -0.38;
+      turret.add(rack);
+      root.add(hull, cab, engine, turret);
+    } else if (typeId === 'troop_truck') {
+      // Camion militaire bâché de transport de troupes
+      const chassis = new THREE.Mesh(this.geoBox, warmMat);
+      chassis.scale.set(4.1, 1.8, 9.8);
+      chassis.position.y = 1.4;
+
+      const cab = new THREE.Mesh(this.geoBox, bodyMat);
+      cab.scale.set(3.8, 1.9, 2.8);
+      cab.position.set(0, 2.8, 3.0);
+
+      const hood = new THREE.Mesh(this.geoBox, hotEngineMat);
+      hood.scale.set(3.2, 0.5, 1.8);
+      hood.position.set(0, 2.3, 4.4);
+
+      const canopy = new THREE.Mesh(this.geoBox, makeThermalMaterial(0.76));
+      canopy.scale.set(3.9, 2.2, 6.2);
+      canopy.position.set(0, 3.1, -1.5);
+
+      root.add(chassis, cab, hood, canopy);
+    } else if (typeId === 'boss_tank') {
+      // Char super-lourd de commandement T-90M (silhouette imposante + double blindage + pod SAM)
+      const hull = new THREE.Mesh(this.geoBox, warmMat);
+      hull.scale.set(7.6, 2.8, 13.6);
+      hull.position.y = 1.8;
+
+      for (const sx of [-3.9, 3.9]) {
+        const track = new THREE.Mesh(this.geoBox, darkMat);
+        track.scale.set(1.6, 2.2, 14.2);
+        track.position.set(sx, 1.1, 0);
+        const era = new THREE.Mesh(this.geoBox, bodyMat);
+        era.scale.set(0.6, 1.1, 10.2);
+        era.position.set(sx * 1.16, 2.3, 0);
+        root.add(track, era);
+      }
+
+      const engine = new THREE.Mesh(this.geoBox, hotEngineMat);
+      engine.scale.set(5.8, 0.7, 4.2);
+      engine.position.set(0, 3.4, -4.0);
+
+      turret = new THREE.Group();
+      turret.position.set(0, 4.2, 0.6);
+      const tHead = new THREE.Mesh(this.geoBox, bodyMat);
+      tHead.scale.set(5.5, 2.0, 6.6);
+      const cannon = new THREE.Mesh(this.geoCyl, hotEngineMat);
+      cannon.rotation.x = Math.PI / 2;
+      cannon.scale.set(0.56, 10.2, 0.56);
+      cannon.position.set(0, 0.15, 7.0);
+      const samPod = new THREE.Mesh(this.geoBox, hotEngineMat);
+      samPod.scale.set(2.0, 1.2, 2.6);
+      samPod.position.set(2.2, 1.5, -1.2);
+      turret.add(tHead, cannon, samPod);
+
+      root.add(hull, engine, turret);
+    } else if (typeId === 'bunker') {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 8.2, 4.8, 8), makeThermalMaterial(0.45));
+      base.position.y = 2.4;
+      const slit = new THREE.Mesh(new THREE.CylinderGeometry(7.0, 7.0, 1.0, 8), hotEngineMat);
+      slit.position.y = 3.2;
+      const dome = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.8, 2.0, 8), makeThermalMaterial(0.55));
+      dome.position.y = 5.6;
+
+      turret = new THREE.Group();
+      turret.position.y = 7.0;
+      const pod = new THREE.Mesh(this.geoBox, hotEngineMat);
+      pod.scale.set(3.2, 1.6, 3.8);
+      turret.add(pod);
+
+      root.add(base, slit, dome, turret);
+    }
+
+    return { root, turret, legs };
+  }
+
+  spawnEnemy(typeId, x, z, hpMult = 1.0, route = null) {
+    const spec = ENEMY_TYPES[typeId];
+    if (!spec) return null;
+
+    const { root, turret, legs } = this.buildEnemyMesh(typeId);
+    if (typeId !== 'infantry') {
+      root.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      });
+    }
+    this.applyMaterialMode(root, this.visualMode === 'DAY');
+    root.position.set(x, 0, z);
+
+    const routeCopy = Array.isArray(route) ? route.map((p) => ({ x: p.x, z: p.z })) : [];
+    let initHeading = 0;
+    if (routeCopy.length > 0) {
+      initHeading = Math.atan2(routeCopy[0].x - x, routeCopy[0].z - z);
+      root.rotation.y = initHeading;
+    }
+    this.group.add(root);
+
+    const isVehicle = typeId !== 'infantry' && typeId !== 'rpg' && typeId !== 'bunker';
+    const collRadius = typeId === 'boss_tank' ? 5.2 : typeId === 'tank' ? 4.4 : isVehicle ? 3.5 : 1.3;
+
+    const maxHp = Math.round(spec.hp * hpMult);
+    const enemy = {
+      id: nextEntityId++,
+      type: typeId,
+      spec,
+      isVehicle,
+      collRadius,
+      route: routeCopy,
+      routeIndex: 0,
+      mesh: root,
+      turret,
+      legs,
+      x,
+      z,
+      vx: 0,
+      vz: 0,
+      heading: initHeading,
+      hp: maxHp,
+      maxHp,
+      fireCooldown: 1.0 + Math.random() * spec.fireInterval,
+      samCooldown: spec.isBoss ? 12.5 : 0,
+      deployed: false,
+      stridePhase: Math.random() * Math.PI * 2,
+      dustTimer: Math.random() * 0.4,
+      scatterTimer: 0,
+      scatterVx: 0,
+      scatterVz: 0,
+      // Comportement de combat : sans ces trois champs, toutes les unités
+      // s'arrêtent exactement au même rayon, alignées et parfaitement figées.
+      standoff: 0.70 + Math.random() * 0.52,
+      weavePhase: Math.random() * Math.PI * 2,
+      weaveSpeed: 0.55 + Math.random() * 0.65,
+      aiState: 'ADVANCE',
+      aiLabel: '',
+      flankSide: Math.random() < 0.5 ? 1 : -1,
+      flankAngleOff: (0.75 + Math.random() * 0.45) * (Math.random() < 0.5 ? 1 : -1),
+      replanCooldown: 0,
+      stuckCheckTimer: 0.9,
+      lastCheckX: x,
+      lastCheckZ: z,
+      smokeUsed: false,
+      pendingSmokeBurst: false,
+      salvosFired: 0,
+      relocateTimer: 0,
+      coverPos: null,
+      evadeTimer: 0,
+      lastThreatX: x,
+      lastThreatZ: z,
+      alive: true,
+      hitFlash: 0,
+    };
+    this.enemies.push(enemy);
+    return enemy;
+  }
+
+  // ==================== ALLIÉS (FORCES ARMÉES SÉNÉGALAISES) ====================
+
+  spawnAlliedConvoy(waypoints, totalHp) {
+    const count = 3;
+    const hpEach = Math.round(totalHp / count);
+    const dir = new THREE.Vector3(
+      (waypoints[1]?.x ?? 0) - waypoints[0].x,
+      0,
+      (waypoints[1]?.z ?? 0) - waypoints[0].z
+    ).normalize();
+    const initHeading = Math.atan2(dir.x, dir.z);
+
+    for (let i = 0; i < count; i++) {
+      const root = new THREE.Group();
+      const hullMat = tagEntityDay(makeThermalMaterial(0.62), 0x4b633c);
+      const cabMat = tagEntityDay(makeThermalMaterial(0.76), 0x3b502e);
+      const strobeMat = tagEntityDay(makeHotMaterial(1.0), 0x52ff9a);
+
+      const hull = new THREE.Mesh(this.geoBox, hullMat);
+      hull.scale.set(4.0, 2.2, 8.2);
+      hull.position.y = 1.4;
+
+      const cab = new THREE.Mesh(this.geoBox, cabMat);
+      cab.scale.set(3.6, 1.4, 3.4);
+      cab.position.set(0, 2.8, 1.2);
+
+      const strobe = new THREE.Mesh(this.geoOct, strobeMat);
+      strobe.scale.set(1.25, 1.25, 1.25);
+      strobe.position.set(0, 4.3, 0);
+
+      root.add(hull, cab, strobe);
+      hull.castShadow = true;
+      cab.castShadow = true;
+      hull.receiveShadow = true;
+      this.applyMaterialMode(root, this.visualMode === 'DAY');
+
+      // Aligner les 3 véhicules DIAMBAR exactement sur l'axe de la chaussée !
+      const start = waypoints[0].clone().addScaledVector(dir, -i * 17);
+      root.position.copy(start);
+      root.rotation.y = initHeading;
+      this.group.add(root);
+
+      this.allies.push({
+        id: nextEntityId++,
+        kind: 'convoy',
+        label: `DIAMBAR-${i + 1}`,
+        mesh: root,
+        strobe,
+        x: start.x,
+        z: start.z,
+        heading: initHeading,
+        hp: hpEach,
+        maxHp: hpEach,
+        speed: 4.8,
+        waypoints,
+        waypointIndex: 1,
+        arrived: false,
+        alive: true,
+        strobePhase: i * 1.4,
+        dustTimer: Math.random() * 0.4,
+        fireCooldown: 1.5 + Math.random() * 1.5,
+      });
+    }
+  }
+
+  spawnAlliedBaseObjective(x, z, hp, label = 'BASE ALPHA') {
+    const marker = new THREE.Group();
+    marker.position.set(x, 0, z);
+    this.group.add(marker);
+
+    this.allies.push({
+      id: nextEntityId++,
+      kind: 'base',
+      label,
+      mesh: marker,
+      strobe: null,
+      x,
+      z,
+      hp,
+      maxHp: hp,
+      alive: true,
+      strobePhase: 0,
+      fireCooldown: 1.8,
+    });
+  }
+
+  getPrimaryAllyPosition() {
+    const alive = this.allies.filter((a) => a.alive);
+    if (alive.length === 0) return new THREE.Vector3(0, 0, 0);
+    let sx = 0;
+    let sz = 0;
+    for (const a of alive) {
+      sx += a.x;
+      sz += a.z;
+    }
+    return new THREE.Vector3(sx / alive.length, 0, sz / alive.length);
+  }
+
+  getAllyHealthSummary() {
+    let hp = 0;
+    let maxHp = 0;
+    for (const a of this.allies) {
+      hp += Math.max(0, a.hp);
+      maxHp += a.maxHp;
+    }
+    return {
+      hp: Math.round(hp),
+      maxHp: Math.max(1, Math.round(maxHp)),
+      ratio: maxHp > 0 ? Math.max(0, hp / maxHp) : 0,
+    };
+  }
+
+  healAllies(percent = 0.15) {
+    for (const a of this.allies) {
+      if (a.alive) {
+        a.hp = Math.min(a.maxHp, a.hp + a.maxHp * percent);
+      }
+    }
+  }
+
+  damageAlly(ally, amount) {
+    if (!ally || !ally.alive) return;
+    ally.hp = Math.max(0, ally.hp - amount);
+    if (ally.hp <= 0) {
+      ally.alive = false;
+      if (ally.kind === 'convoy') {
+        this.spawnWreck(ally.x, ally.z, 1.0);
+        this.group.remove(ally.mesh);
+        this.disposeSubtree(ally.mesh);
+      }
+    }
+  }
+
+  // ==================== FLASHES DE BOUCHE, PROJECTILES & ÉPAVES ====================
+
+  spawnMuzzleFlash(x, y, z, scale = 1.8) {
+    const mat = makeHotMaterial(1.0, { transparent: true, opacity: 1.0 });
+    const mesh = new THREE.Mesh(this.geoOct, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(scale);
+    this.group.add(mesh);
+    this.muzzleFlashes.push({ mesh, mat, age: 0, maxAge: 0.11 });
+  }
+
+  spawnExtractionChopper(lzX = 0, lzZ = 0) {
+    if (this.extractionChopper) return;
+    const root = new THREE.Group();
+    const body = new THREE.Mesh(this.geoBox, tagEntityDay(makeThermalMaterial(0.68), 0x4b5f42));
+    body.scale.set(3.6, 2.6, 11.5);
+
+    const tail = new THREE.Mesh(this.geoBox, tagEntityDay(makeThermalMaterial(0.55), 0x3f5236));
+    tail.scale.set(1.1, 1.2, 8.5);
+    tail.position.set(0, 0.4, -9.2);
+
+    const exhaust = new THREE.Mesh(this.geoBox, tagEntityDay(makeHotMaterial(1.0), 0x303436));
+    exhaust.scale.set(4.2, 1.2, 3.0);
+    exhaust.position.set(0, 1.6, 0.6);
+
+    const mainRotor = new THREE.Group();
+    mainRotor.position.set(0, 2.6, 0.4);
+    const b1 = new THREE.Mesh(this.geoBox, tagEntityDay(makeHotMaterial(0.75), 0x262a2c));
+    b1.scale.set(17, 0.18, 0.75);
+    const b2 = new THREE.Mesh(this.geoBox, tagEntityDay(makeHotMaterial(0.75), 0x262a2c));
+    b2.scale.set(0.75, 0.18, 17);
+    mainRotor.add(b1, b2);
+
+    const strobe = new THREE.Mesh(this.geoOct, tagEntityDay(makeHotMaterial(1.0), 0x52ff9a));
+    strobe.scale.setScalar(1.3);
+    strobe.position.set(0, 3.4, -12.5);
+
+    root.add(body, tail, exhaust, mainRotor, strobe);
+    root.position.set(lzX - 180, 68, lzZ - 140);
+    this.applyMaterialMode(root, this.visualMode === 'DAY');
+    this.group.add(root);
+
+    this.extractionChopper = {
+      mesh: root,
+      mainRotor,
+      strobe,
+      target: new THREE.Vector3(lzX, 5.5, lzZ),
+      landed: false,
+    };
+  }
+
+  spawnSamMissile(fromX, fromZ) {
+    const start = new THREE.Vector3(fromX, 5.0, fromZ);
+    const mesh = new THREE.Mesh(this.geoCyl, makeHotMaterial(1.0));
+    mesh.scale.set(1.0, 5.2, 1.0);
+    mesh.position.copy(start);
+    this.group.add(mesh);
+
+    this.incomingSams.push({
+      mesh,
+      pos: start.clone(),
+      start,
+      elapsed: 0,
+      duration: 4.4,
+      trailTimer: 0,
+      active: true,
+    });
+  }
+
+  getActiveBoss() {
+    for (const e of this.enemies) {
+      if (e.alive && e.spec.isBoss) return e;
+    }
+    return null;
+  }
+
+  getIncomingSamThreat() {
+    let soonest = null;
+    for (const s of this.incomingSams) {
+      if (!s.active) continue;
+      const rem = Math.max(0, s.duration - s.elapsed);
+      if (!soonest || rem < soonest.remaining) {
+        soonest = { remaining: rem, pos: s.pos };
+      }
+    }
+    return soonest;
+  }
+
+  spoofIncomingSams(onExplodePos) {
+    let count = 0;
+    for (let i = this.incomingSams.length - 1; i >= 0; i--) {
+      const s = this.incomingSams[i];
+      if (!s.active) continue;
+      s.active = false;
+      count++;
+      if (onExplodePos) onExplodePos(s.pos.clone());
+      this.group.remove(s.mesh);
+      this.disposeSubtree(s.mesh);
+      this.incomingSams.splice(i, 1);
+    }
+    return count;
+  }
+
+  spawnEnemyProjectile(fromX, fromZ, targetAlly, damage, isHeavy = false, isRocket = false) {
+    const start = new THREE.Vector3(fromX, 2.8, fromZ);
+    const end = new THREE.Vector3(
+      targetAlly.x + (Math.random() - 0.5) * 6,
+      1.8,
+      targetAlly.z + (Math.random() - 0.5) * 6
+    );
+    const dist = start.distanceTo(end);
+    const speed = isRocket ? 52 : isHeavy ? 72 : 84;
+    const duration = Math.max(0.25, dist / speed);
+
+    this.spawnMuzzleFlash(fromX, 3.0, fromZ, isHeavy ? 2.6 : 1.4);
+
+    const mesh = new THREE.Mesh(this.geoSphere, makeHotMaterial(1.0));
+    mesh.scale.set(isHeavy ? 1.5 : 0.85, isHeavy ? 1.5 : 0.85, isHeavy ? 3.5 : 2.1);
+    mesh.position.copy(start);
+    mesh.lookAt(end);
+    this.group.add(mesh);
+
+    this.enemyProjectiles.push({
+      mesh,
+      start,
+      end,
+      elapsed: 0,
+      duration,
+      targetAlly,
+      damage,
+      isHeavy,
+      isRocket,
+      trailTimer: 0,
+    });
+  }
+
+  spawnAllyTracer(fromX, fromZ, enemy) {
+    const start = new THREE.Vector3(fromX + (Math.random() - 0.5) * 10, 3.2, fromZ + (Math.random() - 0.5) * 10);
+    const end = new THREE.Vector3(enemy.x, 1.8, enemy.z);
+    this.spawnMuzzleFlash(start.x, start.y, start.z, 1.2);
+
+    const mesh = new THREE.Mesh(this.geoSphere, makeHotMaterial(0.95));
+    mesh.scale.set(0.45, 0.45, 2.8);
+    mesh.position.copy(start);
+    mesh.lookAt(end);
+    this.group.add(mesh);
+
+    this.allyTracers.push({ mesh, start, end, elapsed: 0, duration: 0.22, enemy });
+  }
+
+  spawnWreck(x, z, scale = 1.0) {
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    const hull = new THREE.Mesh(this.geoBox, makeThermalMaterial(0.26));
+    hull.scale.set(3.8 * scale, 1.4 * scale, 6.4 * scale);
+    hull.position.y = 0.7 * scale;
+    hull.rotation.y = Math.random() * Math.PI;
+
+    const fireCore = new THREE.Mesh(this.geoOct, makeHotMaterial(0.98));
+    fireCore.scale.set(1.6 * scale, 1.6 * scale, 1.6 * scale);
+    fireCore.position.y = 1.8 * scale;
+
+    group.add(hull, fireCore);
+    this.group.add(group);
+    this.wrecks.push({ group, fireCore, x, z, scale, age: 0, maxAge: 32, smokeTimer: 0 });
+
+    if (this.wrecks.length > 24) {
+      const old = this.wrecks.shift();
+      this.group.remove(old.group);
+      this.disposeSubtree(old.group);
+    }
+  }
+
+  applyBlastDamage(x, z, radius, baseDamage, armorPen, onKillCallback) {
+    const killed = [];
+    let hits = 0;
+    let ricochet = false;
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (!e.alive) continue;
+
+      const dist = Math.hypot(e.x - x, e.z - z);
+      const effectiveRadius = radius + e.spec.hitRadius;
+
+      if (dist <= effectiveRadius) {
+        hits++;
+        const falloff = Math.max(0.22, 1 - (dist / (effectiveRadius + 1.5)) * 0.72);
+        const armorMitigation = 1 - e.spec.armor * (1 - armorPen);
+        if (armorPen < 0.45 && e.spec.armor >= 0.72) {
+          ricochet = true;
+        }
+        const finalDmg = baseDamage * falloff * Math.max(0.18, armorMitigation);
+
+        e.hp -= finalDmg;
+        e.hitFlash = 0.16;
+        e.lastThreatX = x;
+        e.lastThreatZ = z;
+
+        if (e.hp <= 0) {
+          e.alive = false;
+          this.group.remove(e.mesh);
+          this.disposeSubtree(e.mesh);
+          if (e.type !== 'infantry' && e.type !== 'rpg') {
+            this.spawnWreck(e.x, e.z, e.spec.isBoss ? 1.8 : e.type === 'tank' ? 1.35 : 0.95);
+          }
+          killed.push(e);
+          this.enemies.splice(i, 1);
+          if (onKillCallback) onKillCallback(e);
+        } else if (
+          !e.smokeUsed &&
+          (e.type === 'tank' || e.type === 'boss_tank' || e.type === 'apc') &&
+          e.hp / Math.max(1, e.maxHp) < 0.62
+        ) {
+          // Tactique blindée : rideau fumigène thermique + repli latéral A* !
+          e.smokeUsed = true;
+          e.pendingSmokeBurst = true;
+          e.aiState = 'SMOKE_EVADE';
+          e.aiLabel = 'FUMIGÈNE';
+          e.relocateTimer = 5.2;
+          e.route = [];
+          e.routeIndex = 0;
+        }
+      } else if (dist <= effectiveRadius * 2.6) {
+        e.lastThreatX = x;
+        e.lastThreatZ = z;
+        if (e.type === 'infantry' || e.type === 'rpg') {
+          const ang = Math.atan2(e.z - z, e.x - x) + (Math.random() - 0.5) * 0.65;
+          e.scatterTimer = 1.15 + Math.random() * 0.65;
+          e.scatterVx = Math.cos(ang) * e.spec.speed * 1.48;
+          e.scatterVz = Math.sin(ang) * e.spec.speed * 1.48;
+          e.aiState = 'COVER';
+          e.aiLabel = 'COUVERT';
+          e.coverPos = null;
+        } else if (e.isVehicle && e.type !== 'tank' && e.type !== 'boss_tank') {
+          e.evadeTimer = 2.4;
+          e.aiLabel = 'ESQUIVE';
+        }
+      }
+    }
+
+    let friendlyHit = false;
+    for (const a of this.allies) {
+      if (!a.alive) continue;
+      const dist = Math.hypot(a.x - x, a.z - z);
+      const safeDist = a.kind === 'base' ? 18 : 9;
+      if (dist < Math.min(radius * 0.75, safeDist)) {
+        friendlyHit = true;
+        this.damageAlly(a, Math.min(35, baseDamage * 0.12));
+      }
+    }
+
+    return { hits, killed, friendlyHit, ricochet };
+  }
+
+  update(dt, callbacks = {}) {
+    this.elapsed += dt;
+    const spawnSmoke = callbacks.onSpawnSmoke;
+    const world = callbacks.world || null;
+
+    // 1. Mise à jour des alliés (convoi parfaitement centré sur la route & les ponts, espacement réaliste)
+    let allConvoyArrived = false;
+    const convoyAllies = this.allies.filter((a) => a.kind === 'convoy' && a.alive);
+    if (convoyAllies.length > 0) {
+      let arrivedCount = 0;
+      for (let ci = 0; ci < convoyAllies.length; ci++) {
+        const a = convoyAllies[ci];
+        if (a.strobe) {
+          a.strobe.visible = Math.sin(this.elapsed * 8.2 + a.strobePhase) > 0.45;
+        }
+        if (a.arrived) {
+          arrivedCount++;
+          continue;
+        }
+        const wp = a.waypoints[a.waypointIndex];
+        if (!wp) {
+          a.arrived = true;
+          arrivedCount++;
+          continue;
+        }
+
+        // Maintenir une distance de sécurité avec le camion sénégalais devant
+        let speedScale = 1.0;
+        if (ci > 0) {
+          const lead = convoyAllies[ci - 1];
+          const gap = Math.hypot(lead.x - a.x, lead.z - a.z);
+          if (gap < 15.5) speedScale = Math.max(0.2, (gap - 10) / 5.5);
+        }
+
+        const dx = wp.x - a.x;
+        const dz = wp.z - a.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 4.5) {
+          a.waypointIndex++;
+          if (a.waypointIndex >= a.waypoints.length) {
+            a.arrived = true;
+            arrivedCount++;
+          }
+        } else {
+          const step = Math.min(d, a.speed * speedScale * dt);
+          a.x += (dx / d) * step;
+          a.z += (dz / d) * step;
+          if (world) {
+            const safe = world.resolveObstacles(a.x, a.z, 2.8);
+            a.x = safe.x;
+            a.z = safe.z;
+          }
+          const targetHeading = Math.atan2(dx, dz);
+          a.heading = lerpAngle(a.heading ?? targetHeading, targetHeading, Math.min(1, dt * 6.0));
+          a.mesh.position.set(a.x, 0, a.z);
+          a.mesh.rotation.y = a.heading;
+
+          a.dustTimer -= dt;
+          if (a.dustTimer <= 0 && spawnSmoke) {
+            a.dustTimer = 0.34;
+            spawnSmoke(a.x - (dx / d) * 4.5, 0.8, a.z - (dz / d) * 4.5, 0.9, 2.8, 0.34, 1.0, 0, 1.1, 0);
+          }
+        }
+      }
+      if (arrivedCount === convoyAllies.length) {
+        allConvoyArrived = true;
+      }
+    }
+
+    // Riposte légère des forces alliées (donne vie au champ de bataille)
+    for (const a of this.allies) {
+      if (!a.alive || this.enemies.length === 0) continue;
+      a.fireCooldown = (a.fireCooldown ?? 2.0) - dt;
+      if (a.fireCooldown <= 0) {
+        a.fireCooldown = 1.6 + Math.random() * 1.8;
+        let nearest = null;
+        let best = 75;
+        for (const e of this.enemies) {
+          if (!e.alive || e.type === 'bunker') continue;
+          const d = Math.hypot(e.x - a.x, e.z - a.z);
+          if (d < best) {
+            best = d;
+            nearest = e;
+          }
+        }
+        if (nearest) {
+          this.spawnAllyTracer(a.x, a.z, nearest);
+        }
+      }
+    }
+
+    // 2. Mise à jour de l'IA ennemie (Pathfinding A* anti-blocage + Tactiques de combat réalistes)
+    const aliveAllies = this.allies.filter((a) => a.alive);
+    const assignAStarRoute = (e, destX, destZ) => {
+      if (!world || !world.findPath) {
+        e.route = [{ x: destX, z: destZ }];
+        e.routeIndex = 0;
+        return;
+      }
+      const safeDest = world.resolveObstacles(destX, destZ, e.collRadius || 3.5);
+      const path = world.findPath(e.x, e.z, safeDest.x, safeDest.z, e.isVehicle);
+      e.route = path && path.length > 0 ? path : [{ x: safeDest.x, z: safeDest.z }];
+      e.routeIndex = 0;
+      e.replanCooldown = 1.6;
+    };
+
+    const pickTacticalRepositionPoint = (e, target, minRadius, maxRadius, angleShiftRad) => {
+      const baseAng = Math.atan2(e.z - target.z, e.x - target.x);
+      const candAngs = [
+        baseAng + angleShiftRad,
+        baseAng - angleShiftRad,
+        baseAng + angleShiftRad * 1.55,
+        baseAng - angleShiftRad * 1.55,
+      ];
+      const rad = minRadius + Math.random() * (maxRadius - minRadius);
+      for (const ang of candAngs) {
+        const cx = Math.max(-390, Math.min(390, target.x + Math.cos(ang) * rad));
+        const cz = Math.max(-390, Math.min(390, target.z + Math.sin(ang) * rad));
+        if (!world || !world.isPointBlocked(cx, cz, (e.collRadius || 3.5) + 1.2)) {
+          return { x: cx, z: cz };
+        }
+      }
+      return { x: target.x + Math.cos(baseAng) * rad, z: target.z + Math.sin(baseAng) * rad };
+    };
+
+    for (const e of this.enemies) {
+      if (!e.alive || aliveAllies.length === 0) continue;
+
+      if (e.replanCooldown > 0) e.replanCooldown -= dt;
+      if (e.evadeTimer > 0) {
+        e.evadeTimer -= dt;
+        if (e.evadeTimer <= 0 && e.aiLabel === 'ESQUIVE') e.aiLabel = '';
+      }
+
+      // Rideau fumigène thermique défensif (Char / VCI / Boss T-90M)
+      if (e.pendingSmokeBurst) {
+        e.pendingSmokeBurst = false;
+        if (spawnSmoke) {
+          for (let s = 0; s < 5; s++) {
+            const ang = (s / 5) * Math.PI * 2 + Math.random() * 0.4;
+            spawnSmoke(
+              e.x + Math.cos(ang) * 5.2,
+              2.6,
+              e.z + Math.sin(ang) * 5.2,
+              2.8,
+              9.2,
+              0.92,
+              3.4,
+              Math.cos(ang) * 2.5,
+              1.4,
+              Math.sin(ang) * 2.5
+            );
+          }
+        }
+      }
+
+      let target = aliveAllies[0];
+      let bestDist = Infinity;
+      for (const a of aliveAllies) {
+        const d = Math.hypot(a.x - e.x, a.z - e.z);
+        if (d < bestDist) {
+          bestDist = d;
+          target = a;
+        }
+      }
+
+      // Fuite / dispersion tactique après une explosion proche (en cherchant un couvert proche !)
+      if (e.scatterTimer > 0) {
+        e.scatterTimer -= dt;
+        e.vx = e.scatterVx;
+        e.vz = e.scatterVz;
+        let nx = e.x + e.vx * dt;
+        let nz = e.z + e.vz * dt;
+        if (world) {
+          const safe = world.resolveObstacles(nx, nz, e.collRadius || 1.4);
+          nx = safe.x;
+          nz = safe.z;
+        }
+        e.x = nx;
+        e.z = nz;
+        e.mesh.position.set(e.x, 0, e.z);
+        e.mesh.rotation.y = Math.atan2(e.vx, e.vz);
+        if (e.legs) {
+          e.stridePhase += dt * 16;
+          e.legs[0].rotation.x = Math.sin(e.stridePhase) * 0.8;
+          e.legs[1].rotation.x = -Math.sin(e.stridePhase) * 0.8;
+        }
+        if (e.scatterTimer <= 0 && world?.findNearestCover) {
+          const cov = world.findNearestCover(e.x, e.z, target.x, target.z, 68);
+          if (cov) {
+            e.coverPos = cov;
+            e.aiState = 'COVER';
+            e.aiLabel = 'COUVERT';
+            assignAStarRoute(e, cov.x, cov.z);
+          }
+        }
+        continue;
+      }
+
+      const dx = target.x - e.x;
+      const dz = target.z - e.z;
+      const dist = Math.max(0.01, Math.hypot(dx, dz));
+      const desiredAngle = Math.atan2(dx, dz);
+
+      // Choix dynamique de la tactique selon le rôle de l'unité
+      if (e.spec.speed > 0) {
+        if (e.aiState === 'SMOKE_EVADE' || e.aiState === 'RELOCATE') {
+          e.relocateTimer -= dt;
+          if ((!e.route || e.routeIndex >= e.route.length) && e.relocateTimer > 0.6) {
+            const minR = e.type === 'artillery' || e.type === 'sam' ? Math.max(125, e.spec.range * 0.78) : 68;
+            const maxR = e.type === 'artillery' || e.type === 'sam' ? Math.min(265, e.spec.range * 0.96) : 118;
+            const shift = (0.58 + Math.random() * 0.45) * e.flankSide;
+            const rep = pickTacticalRepositionPoint(e, target, minR, maxR, shift);
+            assignAStarRoute(e, rep.x, rep.z);
+          }
+          if (e.relocateTimer <= 0 || (e.route && e.routeIndex >= e.route.length && e.relocateTimer < 4.5)) {
+            e.aiState = 'ADVANCE';
+            e.aiLabel = '';
+            e.flankSide *= -1;
+          }
+        }
+
+        // Pick-ups armés : contournement rapide sur les flancs dès < 155 m !
+        if (e.type === 'technical' && e.aiState === 'ADVANCE' && dist < 155 && dist > e.spec.range * 0.85) {
+          e.aiState = 'FLANK';
+          e.aiLabel = 'FLANC';
+          const flankPt = pickTacticalRepositionPoint(e, target, 62, 86, e.flankAngleOff);
+          assignAStarRoute(e, flankPt.x, flankPt.z);
+        }
+
+        // Infanterie & RPG : recherche active de couvert derrière un bâtiment intact dès l'approche (< 215 m)
+        if (
+          (e.type === 'infantry' || e.type === 'rpg') &&
+          e.aiState === 'ADVANCE' &&
+          dist < 215 &&
+          dist > e.spec.range * 0.72 &&
+          !e.coverPos &&
+          world?.findNearestCover
+        ) {
+          const cov = world.findNearestCover(e.x, e.z, target.x, target.z, 78);
+          if (cov && Math.hypot(cov.x - target.x, cov.z - target.z) < dist + 20) {
+            e.coverPos = cov;
+            e.aiState = 'COVER';
+            e.aiLabel = 'COUVERT';
+            assignAStarRoute(e, cov.x, cov.z);
+          }
+        }
+      }
+
+      const mustReposition =
+        (e.aiState === 'SMOKE_EVADE' || e.aiState === 'RELOCATE') &&
+        e.route &&
+        e.routeIndex < e.route.length;
+      const movingToCover =
+        e.aiState === 'COVER' &&
+        e.coverPos &&
+        Math.hypot(e.coverPos.x - e.x, e.coverPos.z - e.z) > 6.0;
+      const technicalStrafe =
+        e.type === 'technical' &&
+        dist <= e.spec.range * (e.standoff ?? 0.92) + 8 &&
+        dist >= 42 &&
+        e.aiState !== 'SMOKE_EVADE';
+      const needsAdvance =
+        e.spec.speed > 0 &&
+        (mustReposition || movingToCover || dist > e.spec.range * (e.standoff ?? 0.88));
+
+      if (needsAdvance) {
+        // 1. Suivre le graphe routier ou calculer un chemin A* garanti dégagé
+        let goalX = movingToCover ? e.coverPos.x : target.x;
+        let goalZ = movingToCover ? e.coverPos.z : target.z;
+        const wpReach = e.isVehicle ? 14.5 : 9.5;
+
+        while (e.route && e.routeIndex < e.route.length) {
+          const wp = e.route[e.routeIndex];
+          if (Math.hypot(wp.x - e.x, wp.z - e.z) < wpReach) {
+            e.routeIndex++;
+          } else {
+            break;
+          }
+        }
+
+        if (e.route && e.routeIndex < e.route.length) {
+          goalX = e.route[e.routeIndex].x;
+          goalZ = e.route[e.routeIndex].z;
+        } else if (world && e.replanCooldown <= 0 && !world.isSegmentClear(e.x, e.z, goalX, goalZ, e.collRadius || 3.5)) {
+          assignAStarRoute(e, goalX, goalZ);
+          if (e.route.length > 0) {
+            goalX = e.route[0].x;
+            goalZ = e.route[0].z;
+          }
+        }
+
+        // 2. Chien de garde anti-blocage : si progrès < 2 m en 0.9 s -> replanification A* immédiate !
+        e.stuckCheckTimer -= dt;
+        if (e.stuckCheckTimer <= 0) {
+          const moved = Math.hypot(e.x - e.lastCheckX, e.z - e.lastCheckZ);
+          e.lastCheckX = e.x;
+          e.lastCheckZ = e.z;
+          e.stuckCheckTimer = 0.9;
+          if (moved < (e.isVehicle ? 2.2 : 1.3) && world) {
+            const finalDestX = movingToCover ? e.coverPos.x : target.x;
+            const finalDestZ = movingToCover ? e.coverPos.z : target.z;
+            assignAStarRoute(e, finalDestX, finalDestZ);
+            if (e.route.length > 0) {
+              goalX = e.route[0].x;
+              goalZ = e.route[0].z;
+            }
+          }
+        }
+
+        const gdx = goalX - e.x;
+        const gdz = goalZ - e.z;
+        const gDist = Math.max(0.01, Math.hypot(gdx, gdz));
+        let ux = gdx / gDist;
+        let uz = gdz / gDist;
+
+        // 3. Évitement dynamique des bâtiments/murs/eau + dépassement coopératif des véhicules devant !
+        if (world) {
+          const steered = world.steerDirection(e.x, e.z, ux, uz, e.collRadius || 2.4);
+          ux = steered.ux;
+          uz = steered.uz;
+        }
+
+        if (e.isVehicle) {
+          let sepX = 0;
+          let sepZ = 0;
+          for (const other of this.enemies) {
+            if (other === e || !other.alive || !other.isVehicle) continue;
+            const odx = e.x - other.x;
+            const odz = e.z - other.z;
+            const od = Math.hypot(odx, odz);
+            if (od > 0.05 && od < 14.5) {
+              const push = (14.5 - od) / 14.5;
+              sepX += (odx / od) * push * 0.72;
+              sepZ += (odz / od) * push * 0.72;
+              const aheadDot = (-odx * ux - odz * uz) / od;
+              if (aheadDot > 0.52) {
+                sepX += -uz * e.flankSide * push * 0.95;
+                sepZ += ux * e.flankSide * push * 0.95;
+              }
+            }
+          }
+          ux += sepX;
+          uz += sepZ;
+          const uLen = Math.hypot(ux, uz) || 1;
+          ux /= uLen;
+          uz /= uLen;
+        }
+
+        // Ralentissement réaliste en virage + bonus de vitesse en esquive/flanc/fumigène
+        const moveAngle = Math.atan2(ux, uz);
+        let turnDelta = moveAngle - (e.heading ?? moveAngle);
+        while (turnDelta > Math.PI) turnDelta -= Math.PI * 2;
+        while (turnDelta < -Math.PI) turnDelta += Math.PI * 2;
+        const turnNorm = Math.min(1, Math.abs(turnDelta) / 1.2);
+        const turnFactor = e.isVehicle ? 1 - 0.55 * turnNorm : 1 - 0.28 * turnNorm;
+        const speedMult =
+          e.aiState === 'SMOKE_EVADE'
+            ? 1.18
+            : e.evadeTimer > 0
+            ? 1.26
+            : e.aiState === 'FLANK'
+            ? 1.12
+            : 1.0;
+        const stepSpeed = e.spec.speed * speedMult * Math.max(0.32, turnFactor);
+
+        let nextX = e.x + ux * stepSpeed * dt;
+        let nextZ = e.z + uz * stepSpeed * dt;
+
+        // 4. Résolution stricte anti-traversée (0 % pénétration maison/mur/rivière/océan/oasis)
+        if (world) {
+          const safe = world.resolveObstacles(nextX, nextZ, e.collRadius || 2.4);
+          nextX = safe.x;
+          nextZ = safe.z;
+        }
+
+        const stepDx = nextX - e.x;
+        const stepDz = nextZ - e.z;
+        e.vx = stepDx / Math.max(0.001, dt);
+        e.vz = stepDz / Math.max(0.001, dt);
+        e.x = nextX;
+        e.z = nextZ;
+
+        if (Math.hypot(stepDx, stepDz) > 0.01) {
+          const moveAng = Math.atan2(stepDx, stepDz);
+          e.heading = lerpAngle(e.heading, moveAng, Math.min(1, dt * (e.isVehicle ? 5.8 : 10.5)));
+        }
+        e.mesh.position.set(e.x, 0, e.z);
+        e.mesh.rotation.y = e.heading;
+        if (e.turret) {
+          e.turret.rotation.y = lerpAngle(e.turret.rotation.y, desiredAngle - e.heading, Math.min(1, dt * 4.8));
+        }
+
+        if (e.legs) {
+          e.stridePhase += dt * 11;
+          e.legs[0].rotation.x = Math.sin(e.stridePhase) * 0.65;
+          e.legs[1].rotation.x = -Math.sin(e.stridePhase) * 0.65;
+        } else if (spawnSmoke) {
+          e.dustTimer -= dt;
+          if (e.dustTimer <= 0) {
+            e.dustTimer = e.type === 'technical' ? 0.22 : 0.36;
+            const backX = e.x - Math.sin(e.heading) * 4.2;
+            const backZ = e.z - Math.cos(e.heading) * 4.2;
+            spawnSmoke(backX, 0.9, backZ, 0.95, 2.9, 0.36, 1.05, 0, 1.2, 0);
+          }
+        }
+      } else {
+        if (technicalStrafe) {
+          // Harcèlement mobile : le pick-up contourne l'objectif en tirant !
+          e.aiLabel = 'FLANC';
+          const tangentX = (-dz / dist) * e.flankSide;
+          const tangentZ = (dx / dist) * e.flankSide;
+          let ux = tangentX;
+          let uz = tangentZ;
+          if (world) {
+            const st = world.steerDirection(e.x, e.z, ux, uz, e.collRadius || 3.2);
+            ux = st.ux;
+            uz = st.uz;
+            if (st.steered) e.flankSide *= -1;
+          }
+          const spd = e.spec.speed * 0.62;
+          let nx = e.x + ux * spd * dt;
+          let nz = e.z + uz * spd * dt;
+          if (world) {
+            const safe = world.resolveObstacles(nx, nz, e.collRadius || 3.2);
+            nx = safe.x;
+            nz = safe.z;
+          }
+          e.vx = (nx - e.x) / Math.max(0.001, dt);
+          e.vz = (nz - e.z) / Math.max(0.001, dt);
+          e.x = nx;
+          e.z = nz;
+          e.heading = lerpAngle(e.heading, Math.atan2(e.vx, e.vz), Math.min(1, dt * 5.0));
+          e.mesh.position.set(e.x, 0, e.z);
+          e.mesh.rotation.y = e.heading;
+        } else {
+          e.vx = 0;
+          e.vz = 0;
+
+          // Mouvement de combat : l'infanterie se décale latéralement à couvert
+          if (!e.isVehicle && e.spec.speed > 0) {
+            e.weavePhase = (e.weavePhase ?? 0) + dt * (e.weaveSpeed ?? 0.8);
+            const weave = Math.sin(e.weavePhase) * 0.9;
+            const rightX = Math.cos(desiredAngle);
+            const rightZ = -Math.sin(desiredAngle);
+            let wx = e.x + rightX * weave * dt;
+            let wz = e.z + rightZ * weave * dt;
+            if (world) {
+              const safe = world.resolveObstacles(wx, wz, e.collRadius || 1.3);
+              wx = safe.x;
+              wz = safe.z;
+            }
+            e.x = wx;
+            e.z = wz;
+            e.mesh.position.set(e.x, 0, e.z);
+            if (e.legs) {
+              e.stridePhase += dt * Math.abs(weave) * 9;
+              e.legs[0].rotation.x = Math.sin(e.stridePhase) * 0.5;
+              e.legs[1].rotation.x = -Math.sin(e.stridePhase) * 0.5;
+            }
+          }
+        }
+
+        if (e.turret) {
+          e.turret.rotation.y = lerpAngle(e.turret.rotation.y, desiredAngle - e.heading, Math.min(1, dt * 5.2));
+        } else if (e.spec.speed > 0 && !technicalStrafe) {
+          e.heading = lerpAngle(e.heading, desiredAngle, Math.min(1, dt * 6.0));
+          e.mesh.rotation.y = e.heading;
+        }
+
+        // Débarquement tactique du camion de transport de troupes (escouade vers couvert + camion vide se retire !)
+        if (e.spec.deploysSquad && !e.deployed) {
+          e.deployed = true;
+          for (let s = 0; s < 4; s++) {
+            const ang = (s / 4) * Math.PI * 2;
+            const pt = world
+              ? world.resolveObstacles(e.x + Math.cos(ang) * 7, e.z + Math.sin(ang) * 7, 1.4)
+              : { x: e.x + Math.cos(ang) * 7, z: e.z + Math.sin(ang) * 7 };
+            const sold = this.spawnEnemy('infantry', pt.x, pt.z, 1.0);
+            if (sold && world?.findNearestCover) {
+              const cov = world.findNearestCover(pt.x, pt.z, target.x, target.z, 55);
+              if (cov) {
+                sold.coverPos = cov;
+                sold.aiState = 'COVER';
+                sold.aiLabel = 'COUVERT';
+                assignAStarRoute(sold, cov.x, cov.z);
+              }
+            }
+          }
+          const rpgPt = world
+            ? world.resolveObstacles(e.x + 6, e.z - 5, 1.4)
+            : { x: e.x + 6, z: e.z - 5 };
+          this.spawnEnemy('rpg', rpgPt.x, rpgPt.z, 1.0);
+          callbacks.onTroopsDeployed?.(e);
+
+          // Le camion vide dégage la voie pour les chars suivants !
+          e.aiState = 'RELOCATE';
+          e.aiLabel = 'REPLI';
+          e.relocateTimer = 7.0;
+          const pull = pickTacticalRepositionPoint(e, target, 125, 175, 0.85 * e.flankSide);
+          assignAStarRoute(e, pull.x, pull.z);
+        }
+
+        // Le Boss Char de Commandement tire aussi occasionnellement un SAM sur l'AC-130 !
+        if (e.spec.isBoss && callbacks.aircraftPos) {
+          e.samCooldown -= dt;
+          if (e.samCooldown <= 0) {
+            e.samCooldown = 14.5;
+            this.spawnMuzzleFlash(e.x, 6.2, e.z, 3.8);
+            this.spawnSamMissile(e.x, e.z);
+            callbacks.onSamLaunched?.(e);
+          }
+        }
+
+        const dmgMult = callbacks.enemyDmgMult || 1.0;
+        e.fireCooldown -= dt;
+        if (e.fireCooldown <= 0) {
+          e.fireCooldown = e.spec.fireInterval * (0.85 + Math.random() * 0.3);
+          e.salvosFired++;
+
+          if (e.spec.firesSam && !e.spec.isBoss && callbacks.aircraftPos) {
+            this.spawnMuzzleFlash(e.x, 5.2, e.z, 3.6);
+            if (spawnSmoke) {
+              spawnSmoke(e.x, 3.0, e.z, 2.2, 6.5, 0.95, 1.4, 0, 4.5, 0);
+            }
+            this.spawnSamMissile(e.x, e.z);
+            callbacks.onSamLaunched?.(e);
+
+            // Tactique SAM : "Tire et Décampe" après lancement !
+            e.aiState = 'RELOCATE';
+            e.aiLabel = 'REPLI';
+            e.relocateTimer = 6.2;
+            e.route = [];
+            e.routeIndex = 0;
+          } else if (e.spec.firesSalvo) {
+            const dmgEach = e.spec.dps * 0.7 * dmgMult;
+            for (let r = 0; r < 4; r++) {
+              this.pendingSalvos.push({
+                delay: r * 0.22,
+                shooter: e,
+                target,
+                damage: dmgEach,
+              });
+            }
+            if (spawnSmoke) {
+              spawnSmoke(e.x, 3.4, e.z, 2.4, 6.0, 0.92, 1.2, 0, 3.5, 0);
+            }
+            callbacks.onEnemyRocket?.(e);
+
+            // Tactique Grad MLRS : change de position après chaque salve !
+            e.aiState = 'RELOCATE';
+            e.aiLabel = 'REPLI';
+            e.relocateTimer = 6.8;
+            e.route = [];
+            e.routeIndex = 0;
+          } else {
+            const dmg = e.spec.dps * (e.spec.fireInterval * 0.45) * dmgMult;
+            const isRocket = Boolean(e.spec.firesRocket);
+            const heavy = isRocket || Boolean(e.spec.firesShell);
+
+            if (isRocket && spawnSmoke) {
+              const bx = e.x - (dx / dist) * 2.5;
+              const bz = e.z - (dz / dist) * 2.5;
+              spawnSmoke(bx, 2.2, bz, 1.3, 4.0, 0.92, 0.95, -(dx / dist) * 8, 2.0, -(dz / dist) * 8);
+            }
+
+            this.spawnEnemyProjectile(e.x, e.z, target, dmg, heavy, isRocket);
+            if (heavy && callbacks.onEnemyRocket) {
+              callbacks.onEnemyRocket(e);
+            }
+
+            // Chars lourds : décalage tactique de flanc tous les 3 obus tirés
+            if ((e.type === 'tank' || e.type === 'boss_tank') && e.salvosFired % 3 === 0) {
+              e.aiState = 'RELOCATE';
+              e.aiLabel = 'FLANC';
+              e.relocateTimer = 4.6;
+              e.route = [];
+              e.routeIndex = 0;
+            }
+          }
+        }
+      }
+    }
+
+    // 2b. Exécution des salves Grad programmées (pilotées par dt, respecte la pause)
+    for (let i = this.pendingSalvos.length - 1; i >= 0; i--) {
+      const sv = this.pendingSalvos[i];
+      sv.delay -= dt;
+      if (sv.delay <= 0) {
+        this.pendingSalvos.splice(i, 1);
+        if (sv.shooter?.alive && sv.target?.alive) {
+          this.spawnEnemyProjectile(
+            sv.shooter.x + (Math.random() - 0.5) * 3,
+            sv.shooter.z + (Math.random() - 0.5) * 3,
+            sv.target,
+            sv.damage,
+            true,
+            true
+          );
+        }
+      }
+    }
+
+    // 3. Projectiles ennemis (avec fumée de propulseur pour les roquettes RPG)
+    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+      const p = this.enemyProjectiles[i];
+      p.elapsed += dt;
+      const t = Math.min(1, p.elapsed / p.duration);
+      p.mesh.position.lerpVectors(p.start, p.end, t);
+      p.mesh.position.y += Math.sin(t * Math.PI) * (p.isHeavy ? 6.5 : 1.5);
+
+      if (p.isRocket && spawnSmoke) {
+        p.trailTimer -= dt;
+        if (p.trailTimer <= 0) {
+          p.trailTimer = 0.06;
+          spawnSmoke(p.mesh.position.x, p.mesh.position.y, p.mesh.position.z, 0.7, 2.1, 0.82, 0.6, 0, 0.6, 0);
+        }
+      }
+
+      if (t >= 1) {
+        this.group.remove(p.mesh);
+        this.disposeSubtree(p.mesh);
+        this.enemyProjectiles.splice(i, 1);
+        if (p.targetAlly && p.targetAlly.alive) {
+          this.damageAlly(p.targetAlly, p.damage);
+          if (callbacks.onAllyDamaged) {
+            callbacks.onAllyDamaged(p.end, p.damage, p.isHeavy);
+          }
+        }
+      }
+    }
+
+    // 3b. Missiles sol-air SAM grimpant vers l'AC-130
+    if (callbacks.aircraftPos) {
+      for (let i = this.incomingSams.length - 1; i >= 0; i--) {
+        const s = this.incomingSams[i];
+        s.elapsed += dt;
+        const t = Math.min(1, s.elapsed / s.duration);
+        s.pos.lerpVectors(s.start, callbacks.aircraftPos, t * t * 0.35 + t * 0.65);
+        s.mesh.position.copy(s.pos);
+        s.mesh.lookAt(callbacks.aircraftPos);
+        s.mesh.rotateX(Math.PI / 2);
+
+        if (spawnSmoke) {
+          s.trailTimer -= dt;
+          if (s.trailTimer <= 0) {
+            s.trailTimer = 0.045;
+            spawnSmoke(s.pos.x, s.pos.y, s.pos.z, 1.1, 3.6, 0.94, 0.95, 0, 1.0, 0);
+          }
+        }
+
+        if (t >= 1) {
+          this.group.remove(s.mesh);
+          this.disposeSubtree(s.mesh);
+          this.incomingSams.splice(i, 1);
+          callbacks.onGunshipHit?.();
+        }
+      }
+    }
+
+    // 3c. Hélicoptère d'extraction 3D (Mission 3 Tonnerre Noir)
+    if (this.extractionChopper) {
+      const ch = this.extractionChopper;
+      ch.mainRotor.rotation.y += dt * 26;
+      ch.strobe.visible = Math.sin(this.elapsed * 9.5) > 0.4;
+      const toTarget = new THREE.Vector3().subVectors(ch.target, ch.mesh.position);
+      const dist = toTarget.length();
+      if (dist > 1.5) {
+        const spd = Math.min(dist, Math.max(8, dist * 0.45) * dt);
+        ch.mesh.position.addScaledVector(toTarget.normalize(), spd);
+        ch.mesh.lookAt(ch.target.x, ch.mesh.position.y, ch.target.z);
+      } else {
+        ch.landed = true;
+        if (spawnSmoke && Math.random() < dt * 7) {
+          const ang = Math.random() * Math.PI * 2;
+          spawnSmoke(ch.target.x + Math.cos(ang) * 9, 1.2, ch.target.z + Math.sin(ang) * 9, 1.2, 3.8, 0.35, 0.9, Math.cos(ang) * 8, 1.2, Math.sin(ang) * 8);
+        }
+      }
+    }
+
+    // 4. Traçantes défensives alliées
+    for (let i = this.allyTracers.length - 1; i >= 0; i--) {
+      const tr = this.allyTracers[i];
+      tr.elapsed += dt;
+      const t = Math.min(1, tr.elapsed / tr.duration);
+      tr.mesh.position.lerpVectors(tr.start, tr.end, t);
+      if (t >= 1) {
+        this.group.remove(tr.mesh);
+        this.disposeSubtree(tr.mesh);
+        this.allyTracers.splice(i, 1);
+      }
+    }
+
+    // 5. Flashes de bouche
+    for (let i = this.muzzleFlashes.length - 1; i >= 0; i--) {
+      const fl = this.muzzleFlashes[i];
+      fl.age += dt;
+      if (fl.age >= fl.maxAge) {
+        this.group.remove(fl.mesh);
+        this.disposeSubtree(fl.mesh);
+        this.muzzleFlashes.splice(i, 1);
+      } else {
+        fl.mat.opacity = 1 - fl.age / fl.maxAge;
+      }
+    }
+
+    // 6. Épaves en feu avec colonnes continues de fumée chaude dérivant au vent
+    for (let i = this.wrecks.length - 1; i >= 0; i--) {
+      const w = this.wrecks[i];
+      w.age += dt;
+      const flicker = 0.72 + Math.sin(this.elapsed * 20 + i * 3) * 0.28;
+      const lifeRatio = Math.max(0, 1 - w.age / w.maxAge);
+      w.fireCore.scale.setScalar(Math.max(0.01, lifeRatio * 1.5 * flicker));
+
+      if (lifeRatio > 0.25 && spawnSmoke) {
+        w.smokeTimer -= dt;
+        if (w.smokeTimer <= 0) {
+          w.smokeTimer = 0.42 + Math.random() * 0.35;
+          spawnSmoke(w.x, 2.2, w.z, 1.3 * w.scale, 5.2 * w.scale, 0.58 * lifeRatio + 0.22, 2.8, 1.6, 5.4, 0.5);
+        }
+      }
+
+      if (w.age >= w.maxAge) {
+        this.group.remove(w.group);
+        this.disposeSubtree(w.group);
+        this.wrecks.splice(i, 1);
+      }
+    }
+
+    return { allConvoyArrived };
+  }
+}
