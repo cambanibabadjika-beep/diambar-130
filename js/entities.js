@@ -752,7 +752,7 @@ export class EntityManager {
 
       if (dist <= effectiveRadius) {
         hits++;
-        const falloff = Math.max(0.22, 1 - (dist / (effectiveRadius + 1.5)) * 0.72);
+        const falloff = Math.max(0.38, 1 - (dist / (effectiveRadius + 1.5)) * 0.58);
         const armorMitigation = 1 - e.spec.armor * (1 - armorPen);
         if (armorPen < 0.45 && e.spec.armor >= 0.72) {
           ricochet = true;

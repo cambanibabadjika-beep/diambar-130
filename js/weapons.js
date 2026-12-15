@@ -53,6 +53,7 @@ export class WeaponSystem {
 
     this.shotsFired = 0;
     this.shotsHit = 0;
+    this.aimAssistStrength = 0.72;
     this.onWeaponFired = null;
     this.onWeaponReloaded = null;
     this.onWeaponSwitched = null;
@@ -188,18 +189,47 @@ export class WeaponSystem {
       }
     }
 
-    // Légère dispersion balistique réaliste (accrue légèrement si le 25mm chauffe fort)
-    const heatDispersion = stats.usesHeat ? 1 + (st.heat / 100) * 0.45 : 1;
+    // Légère dispersion balistique réaliste + calculateur de tir FCC (anticipation assistée en Standard/Vétéran)
+    const heatDispersion = stats.usesHeat ? 1 + (st.heat / 100) * 0.35 : 1;
     const spreadAng = Math.random() * Math.PI * 2;
     const spreadDist = Math.random() * stats.spread * heatDispersion;
+
+    let aimX = targetPoint.x;
+    let aimZ = targetPoint.z;
+    const start = this.camera.gunPos.clone();
+    const baseFlight = this.camera.computeFlightTime(stats.muzzleVelocity, targetPoint);
+
+    // Assistance balistique FCC (comme le calculateur de tir réel de l'AC-130J) :
+    // si le viseur est proche d'une cible ennemie, compense automatiquement le mouvement pendant le vol.
+    if (this.aimAssistStrength > 0.01 && this.entities?.enemies?.length) {
+      const snapRadius = id === '105mm' ? 28 : id === '40mm' ? 22 : 17;
+      let bestEnemy = null;
+      let bestDist = snapRadius;
+      for (const e of this.entities.enemies) {
+        if (!e.alive) continue;
+        const dNow = Math.hypot(e.x - targetPoint.x, e.z - targetPoint.z);
+        const leadX = e.x + (e.vx || 0) * baseFlight;
+        const leadZ = e.z + (e.vz || 0) * baseFlight;
+        const dLead = Math.hypot(leadX - targetPoint.x, leadZ - targetPoint.z);
+        const dMin = Math.min(dNow, dLead);
+        if (dMin < bestDist) {
+          bestDist = dMin;
+          bestEnemy = { e, leadX, leadZ };
+        }
+      }
+      if (bestEnemy) {
+        const pull = this.aimAssistStrength * (1 - (bestDist / snapRadius) * 0.35);
+        aimX += (bestEnemy.leadX - aimX) * pull;
+        aimZ += (bestEnemy.leadZ - aimZ) * pull;
+      }
+    }
+
     const impact = new THREE.Vector3(
-      targetPoint.x + Math.cos(spreadAng) * spreadDist,
+      aimX + Math.cos(spreadAng) * spreadDist,
       0.15,
-      targetPoint.z + Math.sin(spreadAng) * spreadDist
+      aimZ + Math.sin(spreadAng) * spreadDist
     );
 
-    const start = this.camera.gunPos.clone();
-    // Temps de vol physique : distance oblique réelle (m) / vitesse initiale de l'arme (m/s)
     const flightTime = this.camera.computeFlightTime(stats.muzzleVelocity, impact);
 
     // Traçante lumineuse 3D haute visibilité (or-blanc incandescent façon Shadow Company AC-130)

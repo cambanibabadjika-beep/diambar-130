@@ -141,13 +141,15 @@ export class OrbitalCamera {
   }
 
   /**
-   * Temps de vol balistique réel : distance oblique avion → cible (en mètres, via l'échelle
-   * unique WORLD_SCALE) divisée par la vitesse initiale de l'arme (m/s).
-   * Plus la cible est loin sous l'orbite, plus l'obus met de temps à arriver.
+   * Temps de vol balistique calibré style Shadow Company AC-130 :
+   * proportionnel à la distance oblique réelle avion → cible, mais vif et jouable
+   * sur PC & tactile (25 mm ≈ 0,45 s · 40 mm ≈ 0,85 s · 105 mm ≈ 1,60 s).
    */
   computeFlightTime(muzzleVelocity, targetPoint) {
     const distM = this.gunPos.distanceTo(targetPoint) * WORLD_SCALE.metersPerUnit;
-    return distM / Math.max(1, muzzleVelocity || 1);
+    const rawSec = distM / Math.max(1, muzzleVelocity || 1);
+    const scale = muzzleVelocity >= 980 ? 0.145 : muzzleVelocity >= 750 ? 0.23 : 0.245;
+    return Math.max(0.26, Math.min(2.35, rawSec * scale));
   }
 
   /** Distance oblique avion → point visé, en mètres (échelle WORLD_SCALE) */

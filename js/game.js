@@ -140,6 +140,14 @@ export class GunshipGame {
     this.controls.setSensitivity(settings.sensitivity ?? 1.0);
     this.hud.setRadarVisible(settings.showRadar !== false);
     this.difficulty = DIFFICULTIES[settings.difficulty] || DIFFICULTIES.standard;
+    this.weapons.aimAssistStrength =
+      this.difficulty.id === 'realistic'
+        ? 0
+        : this.difficulty.id === 'veteran'
+        ? 0.48
+        : this.controls.isTouchDevice
+        ? 0.85
+        : 0.72;
   }
 
   setupAttractScene(biomeOverride = null) {
@@ -196,6 +204,14 @@ export class GunshipGame {
 
     this.sysStats = getSystemStats(this.storage.profile.upgrades);
     this.difficulty = DIFFICULTIES[this.storage.settings?.difficulty] || DIFFICULTIES.standard;
+    this.weapons.aimAssistStrength =
+      this.difficulty.id === 'realistic'
+        ? 0
+        : this.difficulty.id === 'veteran'
+        ? 0.48
+        : this.controls.isTouchDevice
+        ? 0.85
+        : 0.72;
     this.gunshipMaxHp = this.sysStats.gunshipMaxHp;
     this.gunshipHp = this.gunshipMaxHp;
 
