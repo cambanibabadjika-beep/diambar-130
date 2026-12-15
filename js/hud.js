@@ -643,15 +643,22 @@ export class TacticalHUD {
       ctx.fillText(line, x, yBase + idx * 16);
     });
 
-    // Voyant REC clignotant d'enregistrement caméra gunship
+    // Voyant REC clignotant d'enregistrement caméra gunship + rappel balises IR alliées (MW2 Death From Above)
+    const recY = yBase + lines.length * 16 + 8;
     if (Math.floor(this.clockBlink * 1.6) % 2 === 0) {
       ctx.fillStyle = inkAlert;
       ctx.beginPath();
-      ctx.arc(x - 42, yBase + lines.length * 16 + 4, 3.5, 0, Math.PI * 2);
+      ctx.arc(x - 42, recY - 4, 3.5, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.fillStyle = inkDim;
-    ctx.fillText('REC', x - 6, yBase + lines.length * 16 + 8);
+    ctx.fillText('REC', x - 6, recY);
+
+    // Rappel tactique IR Strobe ("Ne pas tirer sur les balises clignotantes")
+    const irCyc = this.clockBlink % 1.45;
+    const irOn = irCyc < 0.12 || (irCyc > 0.22 && irCyc < 0.34);
+    ctx.fillStyle = irOn ? ink : inkDim;
+    ctx.fillText(`${irOn ? '◆' : '◇'} BALISES IR = ALLIÉS`, x, recY + 18);
     ctx.restore();
   }
 

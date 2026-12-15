@@ -125,57 +125,66 @@ const FLIR_FRAGMENT_SHADER = `
       return;
     }
 
-    // ================= MODE FLIR THERMIQUE (WHOT / BHOT) =================
+    // ================= MODE FLIR THERMIQUE MW2 "DEATH FROM ABOVE" (WHOT / BHOT) =================
     float lumC = luma(colC);
     float lumN = luma(colN);
     float lumS = luma(colS);
     float lumE = luma(colE);
     float lumW = luma(colW);
 
-    float sharpened = clamp(lumC * 1.54 - (lumN + lumS + lumE + lumW) * 0.135, 0.0, 1.28);
+    // Accentuation de contour analogique TV/FLIR (détache les bâtiments, murets, véhicules et fantassins)
+    float sharpened = clamp(lumC * 1.64 - (lumN + lumS + lumE + lumW) * 0.16, 0.0, 1.32);
     float blurred = (lumC + lumN + lumS + lumE + lumW) * 0.2;
     float baseLum = mix(sharpened, blurred, clamp(uZoomPulse * 0.85, 0.0, 0.85));
 
+    // Halo de bloom thermique sur les signatures très chaudes (balises IR, moteurs, soldats, explosions)
     float bloom = 0.0;
     vec2 offsets[8];
-    offsets[0] = vec2( 2.4,  0.0);
-    offsets[1] = vec2(-2.4,  0.0);
-    offsets[2] = vec2( 0.0,  2.4);
-    offsets[3] = vec2( 0.0, -2.4);
-    offsets[4] = vec2( 4.6,  4.6);
-    offsets[5] = vec2(-4.6,  4.6);
-    offsets[6] = vec2( 4.6, -4.6);
-    offsets[7] = vec2(-4.6, -4.6);
+    offsets[0] = vec2( 2.2,  0.0);
+    offsets[1] = vec2(-2.2,  0.0);
+    offsets[2] = vec2( 0.0,  2.2);
+    offsets[3] = vec2( 0.0, -2.2);
+    offsets[4] = vec2( 5.0,  5.0);
+    offsets[5] = vec2(-5.0,  5.0);
+    offsets[6] = vec2( 5.0, -5.0);
+    offsets[7] = vec2(-5.0, -5.0);
 
     for (int i = 0; i < 8; i++) {
       float s = luma(texture2D(tDiffuse, uv + offsets[i] * texel).rgb);
-      bloom += smoothstep(0.64, 1.0, s);
+      bloom += smoothstep(0.60, 1.0, s);
     }
-    bloom *= 0.095;
+    bloom *= 0.125;
 
-    float agcAdjust = 1.0 - uAgcDip * 0.34 * (1.0 - smoothstep(0.62, 0.95, baseLum));
-    float heat = clamp(baseLum * agcAdjust + bloom + uFlash * 0.22, 0.0, 1.0);
+    // Auto-Gain Control (AGC) authentique : un tir 105mm/explosion assombrit fortement le décor froid
+    // pendant que la boule de feu et la fumée chaude restent blanches incandescentes !
+    float agcAdjust = 1.0 - uAgcDip * 0.50 * (1.0 - smoothstep(0.58, 0.94, baseLum));
+    float heat = clamp(baseLum * agcAdjust + bloom + uFlash * 0.26, 0.0, 1.0);
 
     float muzzleGlow = uMuzzleFlash * smoothstep(0.55, 0.0, uv.x) * smoothstep(0.1, 0.95, 1.0 - uv.y * 0.55);
-    heat = clamp(heat + muzzleGlow * 0.36, 0.0, 1.0);
+    heat = clamp(heat + muzzleGlow * 0.40, 0.0, 1.0);
 
-    heat = smoothstep(0.035, 0.965, heat);
-    heat = pow(heat, 0.90);
+    // Courbe de contraste filmique FLIR (noirs profonds + blancs thermiques percutants)
+    heat = smoothstep(0.04, 0.955, heat);
+    heat = pow(heat, 0.88);
 
     float val = mix(heat, 1.0 - heat, uInvert);
-    val = mix(val, mix(1.0, 0.04, uInvert), clamp(uFlash * 0.38, 0.0, 0.45));
+    val = mix(val, mix(1.0, 0.03, uInvert), clamp(uFlash * 0.42, 0.0, 0.48));
 
-    float grainAmt = 0.024 + (uZoomFactor - 1.0) * 0.008;
-    float n = hash12(floor(gl_FragCoord.xy * 0.85) + fract(uTime * 19.7) * 120.0) - 0.5;
-    float rowNoise = (hash12(vec2(floor(gl_FragCoord.y * 0.5), floor(uTime * 24.0))) - 0.5) * 0.012;
+    // Grain capteur IR proportionnel au zoom optique + bruit de ligne entrelacé vidéo analogique
+    float grainAmt = 0.026 + (uZoomFactor - 1.0) * 0.011;
+    float n = hash12(floor(gl_FragCoord.xy * 0.85) + fract(uTime * 21.3) * 120.0) - 0.5;
+    float rowNoise = (hash12(vec2(floor(gl_FragCoord.y * 0.5), floor(uTime * 28.0))) - 0.5) * 0.015;
     val += n * grainAmt + rowNoise;
 
-    float scan = sin(gl_FragCoord.y * 1.65) * 0.014;
+    // Lignes de balayage CRT/FLIR + légère bande de synchro vidéo descendante
+    float scan = sin(gl_FragCoord.y * 1.75) * 0.016;
+    float syncBand = smoothstep(0.06, 0.0, abs(fract(uv.y + uTime * 0.09) - 0.5)) * 0.022;
     val -= scan;
+    val += syncBand * (1.0 - 2.0 * uInvert);
 
-    float vig = smoothstep(0.96, 0.26, length(centered * vec2(1.16, 1.04)));
-    float vigBase = mix(0.02, 0.76, uInvert);
-    val = mix(vigBase, val, 0.72 + 0.28 * vig);
+    float vig = smoothstep(0.95, 0.24, length(centered * vec2(1.16, 1.04)));
+    float vigBase = mix(0.018, 0.78, uInvert);
+    val = mix(vigBase, val, 0.70 + 0.30 * vig);
 
     if (uSwitchPulse > 0.01 || uDamageGlitch > 0.01) {
       float pulse = max(uSwitchPulse, uDamageGlitch);

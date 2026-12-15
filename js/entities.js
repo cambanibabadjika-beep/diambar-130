@@ -502,6 +502,31 @@ export class EntityManager {
 
   // ==================== ALLIÉS (FORCES ARMÉES SÉNÉGALAISES) ====================
 
+  /**
+   * Balise IR clignotante authentique "Death From Above" (noyau incandescent + anneau halo thermique).
+   * Permet d'identifier immédiatement les alliés au sol en caméra FLIR WHOT / BHOT / JOUR.
+   */
+  createIrStrobeRig(yOffset = 4.35) {
+    const rig = new THREE.Group();
+    const strobeMat = tagEntityDay(makeHotMaterial(1.0), 0x52ff9a);
+    const core = new THREE.Mesh(this.geoOct, strobeMat);
+    core.scale.set(1.45, 1.45, 1.45);
+    core.position.y = yOffset;
+
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const halo = new THREE.Mesh(new THREE.RingGeometry(1.1, 4.4, 20), haloMat);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = Math.max(0.35, yOffset - 0.15);
+    rig.add(core, halo);
+    return { rig, core, halo, haloMat };
+  }
+
   spawnAlliedConvoy(waypoints, totalHp) {
     const count = 3;
     const hpEach = Math.round(totalHp / count);
@@ -516,7 +541,6 @@ export class EntityManager {
       const root = new THREE.Group();
       const hullMat = tagEntityDay(makeThermalMaterial(0.62), 0x4b633c);
       const cabMat = tagEntityDay(makeThermalMaterial(0.76), 0x3b502e);
-      const strobeMat = tagEntityDay(makeHotMaterial(1.0), 0x52ff9a);
 
       const hull = new THREE.Mesh(this.geoBox, hullMat);
       hull.scale.set(4.0, 2.2, 8.2);
@@ -526,11 +550,9 @@ export class EntityManager {
       cab.scale.set(3.6, 1.4, 3.4);
       cab.position.set(0, 2.8, 1.2);
 
-      const strobe = new THREE.Mesh(this.geoOct, strobeMat);
-      strobe.scale.set(1.25, 1.25, 1.25);
-      strobe.position.set(0, 4.3, 0);
+      const strobeRig = this.createIrStrobeRig(4.35);
 
-      root.add(hull, cab, strobe);
+      root.add(hull, cab, strobeRig.rig);
       hull.castShadow = true;
       cab.castShadow = true;
       hull.receiveShadow = true;
@@ -547,7 +569,9 @@ export class EntityManager {
         kind: 'convoy',
         label: `DIAMBAR-${i + 1}`,
         mesh: root,
-        strobe,
+        strobe: strobeRig.core,
+        strobeHalo: strobeRig.halo,
+        strobeHaloMat: strobeRig.haloMat,
         x: start.x,
         z: start.z,
         heading: initHeading,
@@ -558,9 +582,9 @@ export class EntityManager {
         waypointIndex: 1,
         arrived: false,
         alive: true,
-        strobePhase: i * 1.4,
+        strobePhase: i * 0.42,
         dustTimer: Math.random() * 0.4,
-        fireCooldown: 1.5 + Math.random() * 1.5,
+        fireCooldown: 1.4 + Math.random() * 1.4,
       });
     }
   }
@@ -568,6 +592,34 @@ export class EntityManager {
   spawnAlliedBaseObjective(x, z, hp, label = 'BASE ALPHA') {
     const marker = new THREE.Group();
     marker.position.set(x, 0, z);
+
+    // 4 fantassins alliés visibles + 2 balises IR clignotantes sur la position (style SAS "Death From Above")
+    const defOffsets = [
+      [-8.5, -5.5],
+      [9.0, -4.0],
+      [-7.0, 8.5],
+      [8.0, 7.5],
+    ];
+    const soldierMat = tagEntityDay(makeHotMaterial(0.90), 0x4b6840);
+    const headMat = tagEntityDay(makeHotMaterial(0.96), 0x3b5230);
+    for (const [ox, oz] of defOffsets) {
+      const torso = new THREE.Mesh(this.geoCyl, soldierMat);
+      torso.scale.set(1.15, 2.2, 1.15);
+      torso.position.set(ox, 1.2, oz);
+      const head = new THREE.Mesh(this.geoSphere, headMat);
+      head.scale.set(0.85, 0.85, 0.85);
+      head.position.set(ox, 2.65, oz);
+      torso.castShadow = true;
+      marker.add(torso, head);
+    }
+
+    const strobeMain = this.createIrStrobeRig(3.2);
+    strobeMain.rig.position.set(0, 0, 0);
+    const strobeAux = this.createIrStrobeRig(3.0);
+    strobeAux.rig.position.set(8.5, 0, -4.0);
+    marker.add(strobeMain.rig, strobeAux.rig);
+
+    this.applyMaterialMode(marker, this.visualMode === 'DAY');
     this.group.add(marker);
 
     this.allies.push({
@@ -575,14 +627,18 @@ export class EntityManager {
       kind: 'base',
       label,
       mesh: marker,
-      strobe: null,
+      strobe: strobeMain.core,
+      strobeHalo: strobeMain.halo,
+      strobeHaloMat: strobeMain.haloMat,
+      extraStrobe: strobeAux,
+      defenderOffsets: defOffsets,
       x,
       z,
       hp,
       maxHp: hp,
       alive: true,
-      strobePhase: 0,
-      fireCooldown: 1.8,
+      strobePhase: 0.15,
+      fireCooldown: 1.4,
     });
   }
 
@@ -893,16 +949,48 @@ export class EntityManager {
     const spawnSmoke = callbacks.onSpawnSmoke;
     const world = callbacks.world || null;
 
-    // 1. Mise à jour des alliés (convoi parfaitement centré sur la route & les ponts, espacement réaliste)
+    // 1. Mise à jour des balises IR alliées (impulsion double-flash authentique MW2 "Death From Above")
+    const isDayNow = this.visualMode === 'DAY';
+    for (const a of this.allies) {
+      if (!a.alive) continue;
+      if (a.strobe) {
+        const cyc = (this.elapsed + (a.strobePhase || 0)) % 1.45;
+        const pulseA = cyc < 0.11;
+        const pulseB = cyc > 0.21 && cyc < 0.32;
+        const on = pulseA || pulseB;
+        const peak = pulseA ? (1 - cyc / 0.11) : pulseB ? (1 - (cyc - 0.21) / 0.11) : 0;
+        a.strobe.visible = on;
+        if (on) a.strobe.scale.setScalar(1.3 + peak * 0.7);
+        if (a.strobeHalo) {
+          a.strobeHalo.visible = on;
+          if (on) {
+            a.strobeHalo.scale.setScalar(0.85 + (1 - peak) * 0.65);
+            if (a.strobeHaloMat) {
+              a.strobeHaloMat.color.setHex(isDayNow ? 0x5bffa4 : 0xffffff);
+              a.strobeHaloMat.opacity = 0.72 + peak * 0.28;
+            }
+          }
+        }
+        if (a.extraStrobe) {
+          const cyc2 = (this.elapsed + (a.strobePhase || 0) + 0.68) % 1.45;
+          const on2 = cyc2 < 0.11 || (cyc2 > 0.21 && cyc2 < 0.32);
+          a.extraStrobe.core.visible = on2;
+          a.extraStrobe.halo.visible = on2;
+          if (on2) {
+            a.extraStrobe.haloMat.color.setHex(isDayNow ? 0x5bffa4 : 0xffffff);
+            a.extraStrobe.halo.scale.setScalar(1.15);
+          }
+        }
+      }
+    }
+
+    // 1b. Mise à jour des alliés (convoi parfaitement centré sur la route & les ponts, espacement réaliste)
     let allConvoyArrived = false;
     const convoyAllies = this.allies.filter((a) => a.kind === 'convoy' && a.alive);
     if (convoyAllies.length > 0) {
       let arrivedCount = 0;
       for (let ci = 0; ci < convoyAllies.length; ci++) {
         const a = convoyAllies[ci];
-        if (a.strobe) {
-          a.strobe.visible = Math.sin(this.elapsed * 8.2 + a.strobePhase) > 0.45;
-        }
         if (a.arrived) {
           arrivedCount++;
           continue;
@@ -957,14 +1045,14 @@ export class EntityManager {
       }
     }
 
-    // Riposte légère des forces alliées (donne vie au champ de bataille)
+    // Riposte défensive des forces alliées au sol (fusillades & traçantes visibles façon "Death From Above")
     for (const a of this.allies) {
       if (!a.alive || this.enemies.length === 0) continue;
-      a.fireCooldown = (a.fireCooldown ?? 2.0) - dt;
+      a.fireCooldown = (a.fireCooldown ?? 1.6) - dt;
       if (a.fireCooldown <= 0) {
-        a.fireCooldown = 1.6 + Math.random() * 1.8;
+        a.fireCooldown = 1.05 + Math.random() * 1.25;
         let nearest = null;
-        let best = 75;
+        let best = 108;
         for (const e of this.enemies) {
           if (!e.alive || e.type === 'bunker') continue;
           const d = Math.hypot(e.x - a.x, e.z - a.z);
@@ -974,7 +1062,15 @@ export class EntityManager {
           }
         }
         if (nearest) {
-          this.spawnAllyTracer(a.x, a.z, nearest);
+          let fx = a.x;
+          let fz = a.z;
+          if (a.defenderOffsets?.length) {
+            const off = a.defenderOffsets[Math.floor(Math.random() * a.defenderOffsets.length)];
+            fx += off[0];
+            fz += off[1];
+          }
+          this.spawnAllyTracer(fx, fz, nearest);
+          this.spawnMuzzleFlash(fx, 2.2, fz);
         }
       }
     }

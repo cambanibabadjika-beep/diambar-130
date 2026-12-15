@@ -1126,10 +1126,21 @@ export const propsMethods = {
 
   addFriendlyStrobe(x, y, z) {
     const mat = makeHotMaterial(1.0);
-    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(1.45, 0), mat);
+    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(1.55, 0), mat);
     mesh.position.set(x, y, z);
-    this.group.add(mesh);
-    this.strobeLights.push({ mesh, mat, phase: Math.random() * Math.PI * 2 });
+    const haloMat = new THREE.MeshBasicMaterial({
+      map: this.lampPoolTexture,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 11.5), haloMat);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.set(x, Math.max(0.28, y - 0.15), z);
+    this.group.add(mesh, halo);
+    this.strobeLights.push({ mesh, halo, mat, haloMat, phase: Math.random() * 1.45 });
     return mesh;
   },
 
@@ -1306,18 +1317,43 @@ export const propsMethods = {
     body.receiveShadow = true;
     group.add(body);
 
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(w - 0.8, 0.5, d - 0.8), roofMat);
-    roof.position.y = h + 0.12;
-    roof.receiveShadow = true;
-    group.add(roof);
+    const isPitchedRoof =
+      st !== 'dakar' &&
+      h <= 11.2 &&
+      w <= 22 &&
+      d <= 22 &&
+      (st === 'terracotta' || Math.abs(Math.round(x * 0.37 + z * 0.53)) % 3 !== 0);
 
-    const masonryBoxes = [
-      [0, h + 0.55, -d / 2, w + 0.4, 1.15, 0.8],
-      [0, h + 0.55, d / 2, w + 0.4, 1.15, 0.8],
-      [w / 2, h + 0.55, 0, 0.8, 1.15, d + 0.4],
-      [-w / 2, h + 0.55, 0, 0.8, 1.15, d + 0.4],
-      [-w * 0.22, h + 1.15, d * 0.18, w * 0.28, 2.3, d * 0.28],
-    ];
+    if (isPitchedRoof) {
+      const maxSpan = Math.max(w, d);
+      const pitchH = Math.min(4.6, Math.max(2.2, h * 0.42));
+      const pitchedGeo = new THREE.ConeGeometry(maxSpan * 0.75, pitchH, 4);
+      pitchedGeo.rotateY(Math.PI / 4);
+      const pitchedRoof = new THREE.Mesh(pitchedGeo, st === 'terracotta' ? this.matRoofTile : this.matRoofTerrace);
+      pitchedRoof.scale.set((w + 1.2) / maxSpan, 1, (d + 1.2) / maxSpan);
+      pitchedRoof.position.y = h + pitchH / 2 - 0.08;
+      pitchedRoof.castShadow = true;
+      pitchedRoof.receiveShadow = true;
+      group.add(pitchedRoof);
+    } else {
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w - 0.8, 0.5, d - 0.8), roofMat);
+      roof.position.y = h + 0.12;
+      roof.receiveShadow = true;
+      group.add(roof);
+    }
+
+    const masonryBoxes = isPitchedRoof
+      ? [
+          // Cheminée / souche maçonnée visible sur les toits en pente (style village MW2 Death From Above)
+          [-w * 0.24, h + Math.min(4.2, Math.max(2.0, h * 0.36)), d * 0.14, 1.45, 2.8, 1.45],
+        ]
+      : [
+          [0, h + 0.55, -d / 2, w + 0.4, 1.15, 0.8],
+          [0, h + 0.55, d / 2, w + 0.4, 1.15, 0.8],
+          [w / 2, h + 0.55, 0, 0.8, 1.15, d + 0.4],
+          [-w / 2, h + 0.55, 0, 0.8, 1.15, d + 0.4],
+          [-w * 0.22, h + 1.15, d * 0.18, w * 0.28, 2.3, d * 0.28],
+        ];
     // Balcons sur les immeubles hauts (style Dakar)
     if (h >= 13) {
       masonryBoxes.push(
@@ -1328,13 +1364,16 @@ export const propsMethods = {
     if (withCourtyard) {
       const cw = w + 10;
       const cd = d + 10;
-      const wallH = 2.5;
+      const wallH = 2.6;
       masonryBoxes.push(
-        [0, wallH / 2, -cd / 2, cw, wallH, 0.9],
-        [-cw / 2, wallH / 2, 0, 0.9, wallH, cd],
-        [cw / 2, wallH / 2, 0, 0.9, wallH, cd],
-        [-cw * 0.33, wallH / 2, cd / 2, cw * 0.34, wallH, 0.9],
-        [cw * 0.33, wallH / 2, cd / 2, cw * 0.34, wallH, 0.9]
+        [0, wallH / 2, -cd / 2, cw, wallH, 0.95],
+        [-cw / 2, wallH / 2, 0, 0.95, wallH, cd],
+        [cw / 2, wallH / 2, 0, 0.95, wallH, cd],
+        [-cw * 0.33, wallH / 2, cd / 2, cw * 0.34, wallH, 0.95],
+        [cw * 0.33, wallH / 2, cd / 2, cw * 0.34, wallH, 0.95],
+        // Piliers d'entrée de cour d'enceinte
+        [-cw * 0.15, wallH * 0.64, cd / 2, 1.35, wallH * 1.28, 1.35],
+        [cw * 0.15, wallH * 0.64, cd / 2, 1.35, wallH * 1.28, 1.35]
       );
     }
     const masonry = new THREE.Mesh(buildMergedBoxesGeometry(masonryBoxes), parapetMat);
@@ -1343,11 +1382,17 @@ export const propsMethods = {
     group.add(masonry);
 
     // Climatiseur + citerne d'eau + antenne + rez-de-chaussée fusionnés en 1 seul mesh !
-    const gearBoxes = [
-      [w * 0.24, h + 0.9, -d * 0.18, 2.5, 1.4, 2.5],
-      [w * 0.26, h + 1.15, d * 0.22, 2.1, 1.9, 2.1],
-      [-w * 0.25, h + 1.35, -d * 0.22, 1.8, 1.1, 1.8],
-    ];
+    const gearBoxes = isPitchedRoof
+      ? [
+          // Antenne / parabole rurale + caisse utilitaire dans la cour
+          [w * 0.22, h + 1.8, -d * 0.18, 0.4, 2.8, 0.4],
+          ...(withCourtyard ? [[w * 0.5 + 2.4, 0.9, -d * 0.25, 2.6, 1.8, 2.2]] : []),
+        ]
+      : [
+          [w * 0.24, h + 0.9, -d * 0.18, 2.5, 1.4, 2.5],
+          [w * 0.26, h + 1.15, d * 0.22, 2.1, 1.9, 2.1],
+          [-w * 0.25, h + 1.35, -d * 0.22, 1.8, 1.1, 1.8],
+        ];
 
     // --- Rez-de-chaussée : soubassement, auvents, portes, escalier d'entrée ---
     // Les façades texturées répètent le même motif de fenêtres du sol au toit ;
@@ -1504,5 +1549,314 @@ export const propsMethods = {
     );
     this.group.add(pad, hMark);
     this.addWindSock(3, 25);
-  }
+  },
+
+  /**
+   * Vérifie qu'un point (x, z) est libre pour un décor de champ de bataille (loin des routes,
+   * pistes, voies ferrées, cours d'eau, obstacles existants et trajectoires de convois).
+   */
+  isClearForBattlefieldProp(x, z, clearance = 16) {
+    if (Math.hypot(x, z) < 54) return false;
+    if (this.isPointBlocked(x, z, clearance)) return false;
+
+    const roads = this.radarFeatures?.roads || [];
+    for (const r of roads) {
+      if (r.x1 !== undefined && r.z1 !== undefined) {
+        const dx = r.x2 - r.x1;
+        const dz = r.z2 - r.z1;
+        const len2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - r.x1) * dx + (z - r.z1) * dz) / len2));
+        const px = r.x1 + dx * t;
+        const pz = r.z1 + dz * t;
+        if (Math.hypot(x - px, z - pz) < (r.width || 16) * 0.5 + clearance) return false;
+      }
+    }
+
+    const railX = this.radarFeatures?.railX;
+    if (typeof railX === 'number' && Math.abs(x - railX) < 16 + clearance * 0.5) return false;
+
+    const rw = this.radarFeatures?.runway;
+    if (rw) {
+      const halfW = (rw.w || 34) * 0.5 + clearance;
+      const halfL = (rw.l || 220) * 0.5 + clearance;
+      if (Math.abs(x - rw.x) < halfW && Math.abs(z - rw.z) < halfL) return false;
+    }
+
+    // Garde une marge propre autour de tous les axes de routes tactiques (convois & ennemis)
+    for (const dir of ['N', 'S', 'E', 'W']) {
+      const routes = this.roadRoutes?.[dir] || [];
+      for (const pts of routes) {
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p1 = pts[i];
+          const p2 = pts[i + 1];
+          const x1 = Array.isArray(p1) ? p1[0] : p1.x;
+          const z1 = Array.isArray(p1) ? p1[1] : p1.z;
+          const x2 = Array.isArray(p2) ? p2[0] : p2.x;
+          const z2 = Array.isArray(p2) ? p2[1] : p2.z;
+          const dx = x2 - x1;
+          const dz = z2 - z1;
+          const len2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / len2));
+          const px = x1 + dx * t;
+          const pz = z1 + dz * t;
+          if (Math.hypot(x - px, z - pz) < 15 + clearance * 0.6) return false;
+        }
+      }
+    }
+    return true;
+  },
+
+  /**
+   * Ajoute une épave de véhicule calciné en feu (panache de fumée thermique + braises chaudes),
+   * directement inspiré de l'ambiance zone de guerre "Death From Above" (MW2).
+   */
+  addBurningBattlefieldWreck(x, z, rotY = 0) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+
+    const hullMat = this.makeDualMaterial(0.32, 0x262422, { roughness: 0.92, metalness: 0.35 });
+    const emberMat = this.makeDualMaterial(0.95, 0xe85a18, { roughness: 0.45 }, 0xa82e06);
+
+    const wreckBoxes = [
+      [0, 0.95, 0, 3.4, 1.45, 7.2],
+      [0, 1.95, -0.8, 2.9, 1.15, 2.8],
+      [-1.75, 0.62, 2.1, 0.55, 1.15, 1.15],
+      [1.75, 0.62, 2.1, 0.55, 1.15, 1.15],
+      [-1.75, 0.62, -2.1, 0.55, 1.15, 1.15],
+      [1.75, 0.62, -2.1, 0.55, 1.15, 1.15],
+    ];
+    const hull = new THREE.Mesh(buildMergedBoxesGeometry(wreckBoxes), hullMat);
+    hull.rotation.z = 0.09;
+    hull.castShadow = true;
+    hull.receiveShadow = true;
+
+    // Bloc moteur et habitacle incandescents (très lumineux en FLIR WHOT !)
+    const embers = new THREE.Mesh(
+      buildMergedBoxesGeometry([
+        [0, 1.35, 1.85, 2.2, 0.95, 1.9],
+        [0.15, 1.55, -0.6, 1.7, 0.7, 1.5],
+      ]),
+      emberMat
+    );
+    const flame = new THREE.Mesh(this.geoSphere, this.makeDualMaterial(0.99, 0xff8a24, {}, 0xff5208));
+    flame.scale.set(1.5, 2.1, 1.5);
+    flame.position.set(0, 2.4, 1.7);
+
+    // Halo de suie au sol autour de l'épave
+    const scorch = new THREE.Mesh(
+      new THREE.CircleGeometry(6.4, 12),
+      this.makeDualMaterial(0.18, 0x1c1917, { transparent: true, opacity: 0.72, depthWrite: false })
+    );
+    scorch.rotation.x = -Math.PI / 2;
+    scorch.position.y = 0.04;
+
+    g.add(scorch, hull, embers, flame);
+    this.group.add(g);
+
+    this.fireBarrels.push({ flame, phase: (x + z) * 0.13, baseScale: [1.5, 2.1, 1.5] });
+    this.smokeSources.push({ x, y: 2.8, z, scale: 5.4, heat: 0.76, rate: 0.58 });
+    this.addCircleObstacle(x, z, 4.6);
+  },
+
+  /**
+   * Couche tactique & atmosphérique "Death From Above" (Call of Duty MW2) appliquée aux 5 cartes :
+   * - Murets en pierre sèche & haies bocagères découpant les parcelles rurales
+   * - 3 à 4 épaves blindées/pickups en feu avec panaches de fumée thermique actifs
+   * - Postes défensifs en sacs de sable & barrières Jersey en bordure de couloirs routiers
+   * - Poteaux électriques/télégraphiques alignés sur les bas-côtés (ombres portées rasantes)
+   */
+  addDeathFromAboveBattlefieldProps(biomeId = 'sahel') {
+    const rng = createRng(`dfa_mw2_${biomeId}`);
+
+    // 1. Murets de champs en pierre / latérite + haies bocagères (2 draw calls au total !)
+    const wallBoxes = [];
+    const hedgePositions = [];
+    const targetWalls = biomeId === 'dakar' ? 16 : 30;
+    let placedWalls = 0;
+
+    for (let attempt = 0; attempt < 260 && placedWalls < targetWalls; attempt++) {
+      const ang = rng() * Math.PI * 2;
+      const dist = 105 + rng() * 290;
+      const cx = Math.cos(ang) * dist;
+      const cz = Math.sin(ang) * dist;
+      const horiz = rng() > 0.5;
+      const len = 18 + rng() * 22;
+      const h = 1.65 + rng() * 0.75;
+
+      // Vérifie les deux extrémités + le centre pour ne jamais couper une route ni un bâtiment
+      const ex1 = horiz ? cx - len * 0.45 : cx;
+      const ez1 = horiz ? cz : cz - len * 0.45;
+      const ex2 = horiz ? cx + len * 0.45 : cx;
+      const ez2 = horiz ? cz : cz + len * 0.45;
+      if (
+        !this.isClearForBattlefieldProp(cx, cz, 14) ||
+        !this.isClearForBattlefieldProp(ex1, ez1, 12) ||
+        !this.isClearForBattlefieldProp(ex2, ez2, 12)
+      ) {
+        continue;
+      }
+
+      const groundY = this.getTerrainHeight(cx, cz);
+      if (groundY > 2.2) continue;
+
+      if (horiz) {
+        wallBoxes.push([cx, h * 0.5, cz, len, h, 1.05]);
+      } else {
+        wallBoxes.push([cx, h * 0.5, cz, 1.05, h, len]);
+      }
+
+      // 45% des murets forment un angle en L (enclos rural réaliste vu du ciel)
+      if (rng() < 0.45) {
+        const subLen = 10 + rng() * 12;
+        const sx = horiz ? cx + len * 0.5 - 0.5 : cx + subLen * 0.5;
+        const sz = horiz ? cz + subLen * 0.5 : cz + len * 0.5 - 0.5;
+        if (this.isClearForBattlefieldProp(sx, sz, 11)) {
+          if (horiz) wallBoxes.push([sx, h * 0.5, sz, 1.05, h, subLen]);
+          else wallBoxes.push([sx, h * 0.5, sz, subLen, h, 1.05]);
+        }
+      }
+
+      // Haies & buissons longeant les murets ruraux
+      const bushCount = Math.floor(len / 7);
+      for (let b = 0; b < bushCount; b++) {
+        const frac = -0.45 + (b / Math.max(1, bushCount - 1)) * 0.9;
+        const bx = horiz ? cx + frac * len : cx + (rng() > 0.5 ? 1.5 : -1.5);
+        const bz = horiz ? cz + (rng() > 0.5 ? 1.5 : -1.5) : cz + frac * len;
+        hedgePositions.push({ x: bx, z: bz, s: 1.5 + rng() * 1.4 });
+      }
+      placedWalls++;
+    }
+
+    if (wallBoxes.length > 0) {
+      const wallDayColor =
+        biomeId === 'casamance' ? 0x8e7c64 : biomeId === 'ferlo' ? 0xb8966e : 0x9c8c76;
+      const wallMesh = new THREE.Mesh(
+        buildMergedBoxesGeometry(wallBoxes),
+        this.makeDualMaterial(0.36, wallDayColor, { roughness: 0.9, metalness: 0.04 })
+      );
+      wallMesh.castShadow = true;
+      wallMesh.receiveShadow = true;
+      this.group.add(wallMesh);
+    }
+
+    if (hedgePositions.length > 0) {
+      const hedgeColor =
+        biomeId === 'casamance' ? 0x2d5a28 : biomeId === 'ferlo' ? 0x626c38 : 0x3e6232;
+      const hedgeMat = this.makeDualMaterial(0.27, hedgeColor, { roughness: 0.92, metalness: 0.02 });
+      const hedgeInst = new THREE.InstancedMesh(this.geoDodec, hedgeMat, hedgePositions.length);
+      const dummy = this._dummy;
+      for (let i = 0; i < hedgePositions.length; i++) {
+        const hp = hedgePositions[i];
+        dummy.position.set(hp.x, hp.s * 0.65, hp.z);
+        dummy.rotation.set(0, i * 1.1, 0);
+        dummy.scale.set(hp.s * 1.15, hp.s * 0.85, hp.s * 1.15);
+        dummy.updateMatrix();
+        hedgeInst.setMatrixAt(i, dummy.matrix);
+      }
+      hedgeInst.instanceMatrix.needsUpdate = true;
+      hedgeInst.castShadow = true;
+      hedgeInst.receiveShadow = true;
+      this.group.add(hedgeInst);
+    }
+
+    // 2. Postes défensifs en sacs de sable & barrières Jersey hors chaussée (1 draw call !)
+    const sandbagBoxes = [];
+    const bunkerAngles = [0.42, 1.98, 3.55, 5.12];
+    for (const ang of bunkerAngles) {
+      const dist = 56 + rng() * 14;
+      const bx = Math.cos(ang) * dist;
+      const bz = Math.sin(ang) * dist;
+      if (!this.isClearForBattlefieldProp(bx, bz, 8)) continue;
+      // U-shape de sacs de sable (retranchement de tir)
+      sandbagBoxes.push(
+        [bx, 0.72, bz - 2.2, 6.2, 1.45, 1.15],
+        [bx - 2.6, 0.72, bz, 1.15, 1.45, 4.4],
+        [bx + 2.6, 0.72, bz, 1.15, 1.45, 4.4]
+      );
+    }
+
+    // Barrières Jersey de contrôle en bordure (hors voie de roulement)
+    const roads = this.radarFeatures?.roads || [];
+    const poleBoxes = [];
+    for (const r of roads) {
+      if (r.x1 === undefined || r.z1 === undefined) continue;
+      const dx = r.x2 - r.x1;
+      const dz = r.z2 - r.z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 90) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      const nx = -uz;
+      const nz = ux;
+      const shoulder = (r.width || 16) * 0.5 + 4.8;
+
+      // Poteaux électriques espacés de 56u le long du bas-côté
+      for (let d = 58; d < len - 58; d += 56) {
+        const px = r.x1 + ux * d + nx * shoulder;
+        const pz = r.z1 + uz * d + nz * shoulder;
+        if (Math.hypot(px, pz) < 58 || Math.hypot(px, pz) > 440) continue;
+        if (this.isPointBlocked(px, pz, 5.5)) continue;
+        // Ne pas poser sur un pont ou près d'un autre axe routier perpendiculaire
+        let tooCloseToOtherRoad = false;
+        for (const r2 of roads) {
+          if (r2 === r || r2.x1 === undefined) continue;
+          const d2x = r2.x2 - r2.x1;
+          const d2z = r2.z2 - r2.z1;
+          const l2 = d2x * d2x + d2z * d2z || 1;
+          const t2 = Math.max(0, Math.min(1, ((px - r2.x1) * d2x + (pz - r2.z1) * d2z) / l2));
+          if (Math.hypot(px - (r2.x1 + d2x * t2), pz - (r2.z1 + d2z * t2)) < (r2.width || 16) * 0.5 + 5) {
+            tooCloseToOtherRoad = true;
+            break;
+          }
+        }
+        if (tooCloseToOtherRoad) continue;
+        poleBoxes.push(
+          [px, 5.2, pz, 0.45, 10.4, 0.45],
+          [px, 9.6, pz, Math.abs(nx) > 0.5 ? 2.8 : 0.45, 0.35, Math.abs(nz) > 0.5 ? 2.8 : 0.45]
+        );
+      }
+
+      // Paire de barrières béton Jersey sur l'accotement (poste de contrôle)
+      for (const frac of [0.32, 0.68]) {
+        const jx = r.x1 + ux * (len * frac) - nx * (shoulder + 1.2);
+        const jz = r.z1 + uz * (len * frac) - nz * (shoulder + 1.2);
+        if (Math.hypot(jx, jz) > 65 && !this.isPointBlocked(jx, jz, 5.0)) {
+          sandbagBoxes.push([jx, 0.62, jz, Math.abs(ux) > 0.5 ? 4.8 : 1.1, 1.24, Math.abs(uz) > 0.5 ? 4.8 : 1.1]);
+        }
+      }
+    }
+
+    if (sandbagBoxes.length > 0) {
+      const sbMesh = new THREE.Mesh(
+        buildMergedBoxesGeometry(sandbagBoxes),
+        this.makeDualMaterial(0.42, 0xbca986, { roughness: 0.88, metalness: 0.04 })
+      );
+      sbMesh.castShadow = true;
+      sbMesh.receiveShadow = true;
+      this.group.add(sbMesh);
+    }
+
+    if (poleBoxes.length > 0) {
+      const poleMesh = new THREE.Mesh(
+        buildMergedBoxesGeometry(poleBoxes),
+        this.makeDualMaterial(0.38, 0x5c4a3a, { roughness: 0.82, metalness: 0.16 })
+      );
+      poleMesh.castShadow = true;
+      this.group.add(poleMesh);
+    }
+
+    // 3. 3 à 4 épaves calcinées en feu sur la zone de combat (fumée thermique active dès T=0)
+    let wrecksPlaced = 0;
+    for (let attempt = 0; attempt < 90 && wrecksPlaced < 4; attempt++) {
+      const ang = (wrecksPlaced * Math.PI * 0.5) + 0.35 + (rng() - 0.5) * 0.7;
+      const dist = 95 + rng() * 175;
+      const wx = Math.cos(ang) * dist;
+      const wz = Math.sin(ang) * dist;
+      if (!this.isClearForBattlefieldProp(wx, wz, 16)) continue;
+      if (this.getTerrainHeight(wx, wz) > 1.8) continue;
+      this.addBurningBattlefieldWreck(wx, wz, rng() * Math.PI * 2);
+      wrecksPlaced++;
+    }
+  },
 };

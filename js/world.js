@@ -807,6 +807,7 @@ export class TacticalWorld {
     }
 
     this.buildInstancedDetails(biomeId);
+    this.addDeathFromAboveBattlefieldProps(biomeId);
     this.buildLivingWorld(biomeId, livingConfig);
     this.buildNavGrid();
     this.buildSmokePool();
@@ -930,10 +931,24 @@ export class TacticalWorld {
     }
 
     for (const st of this.strobeLights) {
-      const pulse = Math.sin(this.elapsed * 7.6 + st.phase);
-      const on = pulse > 0.58;
+      // Impulsion double-flash IR authentique MW2 "Death From Above" (BLINK-BLINK... pause)
+      const cyc = (this.elapsed + st.phase) % 1.45;
+      const pulseA = cyc < 0.11;
+      const pulseB = cyc > 0.21 && cyc < 0.32;
+      const on = pulseA || pulseB;
       st.mesh.visible = on;
-      if (on) st.mesh.scale.setScalar(1.0 + (pulse - 0.58) * 1.0);
+      if (st.halo) st.halo.visible = on;
+      if (on) {
+        const peak = pulseA ? (1 - cyc / 0.11) : (1 - (cyc - 0.21) / 0.11);
+        st.mesh.scale.setScalar(1.25 + peak * 0.65);
+        if (st.halo) {
+          st.halo.scale.setScalar(0.95 + (1 - peak) * 0.55);
+          if (st.haloMat) {
+            st.haloMat.color.setHex(this.visualMode === 'DAY' ? 0x6bffa8 : 0xffffff);
+            st.haloMat.opacity = 0.72 + peak * 0.28;
+          }
+        }
+      }
     }
 
     if (this.approachLights.length > 0) {
