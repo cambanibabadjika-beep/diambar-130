@@ -648,10 +648,102 @@ export class SoundEngine {
 
     if (weaponId === '25mm') {
       this.play25mmGatlingShot(now);
+    } else if (weaponId === '30mm') {
+      this.play30mmBushmasterShot(now);
     } else if (weaponId === '40mm') {
       this.play40mmBoforsShot(now);
     } else if (weaponId === '105mm') {
       this.play105mmHowitzerShot(now, flightTime);
+    } else if (weaponId === 'gbu39') {
+      this.playGbu39Drop(now, flightTime);
+    }
+  }
+
+  /**
+   * GAU-23/A Bushmaster II 30 mm (AC-130J Ghostrider) :
+   * Martèlement mécanique lourd et sec (« THUNK-THUNK-THUNK ») intermédiaire entre le 25 mm et le 40 mm
+   */
+  play30mmBushmasterShot(now) {
+    const jitter = 0.95 + Math.random() * 0.1;
+    const usedSample = this.playSample('impact_40mm', {
+      now,
+      volume: this.isMobileAudio ? 0.62 : 0.56,
+      rate: 1.55 + Math.random() * 0.18,
+      maxDuration: 0.22,
+      fadeOut: 0.095,
+      highpassHz: 95,
+      lowpassHz: 6200,
+      pan: -0.22,
+      reverb: this.isMobileAudio ? null : this.exteriorSend,
+    });
+
+    if (this._canSpawnVoice(true)) {
+      const t0 = this._safeTime(now);
+      const punch = this.ctx.createOscillator();
+      const punchG = this.ctx.createGain();
+      punch.type = 'triangle';
+      punch.frequency.setValueAtTime(142 * jitter, t0);
+      punch.frequency.exponentialRampToValueAtTime(44, t0 + 0.085);
+      punchG.gain.setValueAtTime(usedSample ? 0.24 : 0.38, t0);
+      punchG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.105);
+      punch.connect(punchG);
+      punchG.connect(this.saturator);
+      this._bindAutoCleanup(punch, [punchG]);
+      punch.start(t0);
+      punch.stop(t0 + 0.115);
+    }
+
+    this.playFilteredNoise({
+      buffer: this.noiseBuffer,
+      start: now + 0.004,
+      duration: 0.048,
+      filterType: 'bandpass',
+      freqStart: 2200 * jitter,
+      freqEnd: 780,
+      q: 1.6,
+      volume: 0.22,
+      dest: this.weaponsGain,
+    });
+
+    this.playSteelClank(now + 0.035, 980 * jitter, 0.042, 0.14);
+  }
+
+  /**
+   * Bombe planante GBU-39 SDB :
+   * Largage pneumatique de pylône BRU-61 + sifflement aérodynamique descendant jusqu'à l'impact
+   */
+  playGbu39Drop(now, flightTime = 2.0) {
+    // 1. Claquement pneumatique de verrou de pylône sous l'aile
+    this.playSteelClank(now, 420, 0.11, 0.28);
+    this.playFilteredNoise({
+      buffer: this.pinkNoiseBuffer,
+      start: now + 0.03,
+      duration: 0.28,
+      filterType: 'bandpass',
+      freqStart: 950,
+      freqEnd: 340,
+      q: 1.8,
+      volume: 0.24,
+      dest: this.weaponsGain,
+    });
+
+    // 2. Sifflement aérodynamique progressif des ailettes déployées (très cinématographique)
+    if (this._canSpawnVoice(true)) {
+      const dur = Math.max(0.7, Math.min(2.6, flightTime * 0.92));
+      const t0 = this._safeTime(now + 0.12);
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(980, t0);
+      osc.frequency.exponentialRampToValueAtTime(260, t0 + dur);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.095, t0 + dur * 0.45);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      osc.connect(g);
+      g.connect(this.weaponsGain);
+      this._bindAutoCleanup(osc, [g]);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.04);
     }
   }
 
@@ -1027,6 +1119,53 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const airCutoff = zoomFactor >= 4 ? 11500 : zoomFactor >= 2 ? 7200 : 4800;
 
+    if (weaponId === '30mm') {
+      this.playSample('impact_40mm', {
+        now,
+        volume: this.isMobileAudio ? 0.68 : 0.62,
+        rate: 1.62 + Math.random() * 0.22,
+        maxDuration: 0.34,
+        fadeOut: 0.14,
+        highpassHz: 110,
+        lowpassHz: Math.min(airCutoff, 6400),
+        pan,
+        reverb: this.isMobileAudio ? null : this.exteriorSend,
+      });
+      this.playFilteredNoise({
+        buffer: this.noiseBuffer,
+        start: now,
+        duration: 0.14,
+        filterType: 'bandpass',
+        freqStart: 1650,
+        freqEnd: 340,
+        q: 0.9,
+        volume: 0.28,
+        dest: this.weaponsGain,
+      });
+      return;
+    }
+
+    if (weaponId === 'gbu39') {
+      // Détonation thermobarique colossale GBU-39 (double onde grave + craquements cluster)
+      this.playImpact('105mm', { pan, zoomFactor });
+      if (this._canSpawnVoice(true)) {
+        const t0 = this._safeTime(now + 0.05);
+        const sub = this.ctx.createOscillator();
+        const subG = this.ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(64, t0);
+        sub.frequency.exponentialRampToValueAtTime(22, t0 + 0.85);
+        subG.gain.setValueAtTime(0.46, t0);
+        subG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.95);
+        sub.connect(subG);
+        subG.connect(this.saturator);
+        this._bindAutoCleanup(sub, [subG]);
+        sub.start(t0);
+        sub.stop(t0 + 1.0);
+      }
+      return;
+    }
+
     if (weaponId === '25mm') {
       if (this.isMobileAudio) {
         if (now - this._lastMobile25Impact < 0.08) return;
@@ -1360,12 +1499,20 @@ export class SoundEngine {
         volume: 0.12,
         dest: this.masterGain,
       });
+    } else if (weaponId === '30mm') {
+      this.playSteelClank(now, 1220, 0.05, 0.16);
+      this.playSteelClank(now + 0.05, 860, 0.045, 0.13);
     } else if (weaponId === '40mm') {
       this.playSteelClank(now, 920, 0.06, 0.18);
       this.playSteelClank(now + 0.06, 610, 0.055, 0.14);
     } else if (weaponId === '105mm') {
       this.playSteelClank(now, 480, 0.10, 0.22);
       this.playTone(880, 1180, 0.055, 0.06, 'sine', now + 0.08);
+    } else if (weaponId === 'gbu39') {
+      // Verrouillage calculateur GPS/SDB de soute d'aile
+      this.playSteelClank(now, 360, 0.11, 0.22);
+      this.playTone(660, 990, 0.06, 0.065, 'sine', now + 0.07);
+      this.playTone(990, 1320, 0.06, 0.055, 'sine', now + 0.14);
     } else {
       this.playSteelClank(now, 1450, 0.032, 0.13);
     }

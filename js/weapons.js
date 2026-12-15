@@ -202,7 +202,7 @@ export class WeaponSystem {
     // Assistance balistique FCC (comme le calculateur de tir réel de l'AC-130J) :
     // si le viseur est proche d'une cible ennemie, compense automatiquement le mouvement pendant le vol.
     if (this.aimAssistStrength > 0.01 && this.entities?.enemies?.length) {
-      const snapRadius = id === '105mm' ? 28 : id === '40mm' ? 22 : 17;
+      const snapRadius = id === 'gbu39' ? 34 : id === '105mm' ? 28 : id === '40mm' ? 22 : id === '30mm' ? 19 : 17;
       let bestEnemy = null;
       let bestDist = snapRadius;
       for (const e of this.entities.enemies) {
@@ -233,24 +233,35 @@ export class WeaponSystem {
     const flightTime = this.camera.computeFlightTime(stats.muzzleVelocity, impact);
 
     // Traçante lumineuse 3D haute visibilité (or-blanc incandescent façon Shadow Company AC-130)
-    const tracerLen = id === '105mm' ? 24 : id === '40mm' ? 16 : 13;
+    const tracerLen = id === 'gbu39' ? 26 : id === '105mm' ? 24 : id === '40mm' ? 16 : id === '30mm' ? 15 : 13;
     const tracerMat = makeHotMaterial(1.0);
-    tracerMat.color.setHex(id === '105mm' ? 0xfff3c4 : id === '40mm' ? 0xffe6a8 : 0xfff8dc);
+    tracerMat.color.setHex(
+      id === 'gbu39'
+        ? 0xffd27a
+        : id === '105mm'
+        ? 0xfff3c4
+        : id === '40mm'
+        ? 0xffe6a8
+        : id === '30mm'
+        ? 0xffd890
+        : 0xfff8dc
+    );
     const tracerMesh = new THREE.Mesh(this.geoTracer, tracerMat);
     tracerMesh.scale.set(stats.tracerWidth, stats.tracerWidth, tracerLen);
     tracerMesh.position.copy(start);
     tracerMesh.lookAt(impact);
     this.group.add(tracerMesh);
 
-    // Anneau balistique au sol pendant le temps de vol (40mm & 105mm)
+    // Anneau balistique au sol pendant le temps de vol (30mm / 40mm / 105mm / GBU-39)
     let markerMesh = null;
     if (id !== '25mm') {
       const mMat = makeHotMaterial(0.95, {
         transparent: true,
-        opacity: 0.55,
+        opacity: id === 'gbu39' ? 0.68 : 0.55,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
+      if (id === 'gbu39') mMat.color.setHex(0xffcf60);
       markerMesh = new THREE.Mesh(this.geoThinRing, mMat);
       markerMesh.rotation.x = -Math.PI / 2;
       markerMesh.position.set(impact.x, 0.28, impact.z);
@@ -265,7 +276,7 @@ export class WeaponSystem {
       impact,
       elapsed: 0,
       flightTime,
-      arcHeight: id === '105mm' ? 14 : id === '40mm' ? 6 : 1.5,
+      arcHeight: id === 'gbu39' ? 26 : id === '105mm' ? 14 : id === '40mm' ? 6 : id === '30mm' ? 3.2 : 1.5,
       trailTimer: 0,
       mesh: tracerMesh,
       markerMesh,
@@ -275,12 +286,18 @@ export class WeaponSystem {
     // Audio multi-couches + flash de bouche bâbord + recul physique de l'avion
     this.audio.playWeaponFire(id, flightTime);
     this.camera.addShake(stats.shakeFire);
-    if (id === '105mm') {
+    if (id === 'gbu39') {
+      this.camera.addRecoilRoll?.(0.065);
+      this.flir.triggerMuzzleFlash?.(0.45);
+    } else if (id === '105mm') {
       this.camera.addRecoilRoll?.(0.145);
       this.flir.triggerMuzzleFlash?.(1.0);
     } else if (id === '40mm') {
       this.camera.addRecoilRoll?.(0.048);
       this.flir.triggerMuzzleFlash?.(0.52);
+    } else if (id === '30mm') {
+      this.camera.addRecoilRoll?.(0.024);
+      this.flir.triggerMuzzleFlash?.(0.34);
     } else {
       this.camera.addRecoilRoll?.(0.008);
       this.flir.triggerMuzzleFlash?.(0.20);
@@ -435,8 +452,9 @@ export class WeaponSystem {
   }
 
   spawnExplosion(x, z, weaponId, splashRadius) {
-    const is105 = weaponId === '105mm' || weaponId === 'fuel';
-    const is40 = weaponId === '40mm' || weaponId === 'cookoff';
+    const isGbu = weaponId === 'gbu39';
+    const is105 = isGbu || weaponId === '105mm' || weaponId === 'fuel';
+    const is40 = !is105 && (weaponId === '40mm' || weaponId === '30mm' || weaponId === 'cookoff');
     const is25 = !is105 && !is40;
 
     // 1. Onde de choc supersonique + dôme flash thermique (style Shadow Company AC-130)
@@ -645,14 +663,18 @@ export class WeaponSystem {
     const active = this.state[this.activeWeaponId];
     if (aimGroundPoint && active) {
       this.groundRing.position.set(aimGroundPoint.x, 0.22, aimGroundPoint.z);
-      if (this.activeWeaponId === '105mm') {
+      if (this.activeWeaponId === 'gbu39') {
+        this.groundRing.visible = true;
+        this.groundRing.scale.setScalar(active.stats.splashRadius);
+        this.groundRingMat.opacity = 0.52;
+      } else if (this.activeWeaponId === '105mm') {
         this.groundRing.visible = true;
         this.groundRing.scale.setScalar(active.stats.splashRadius);
         this.groundRingMat.opacity = 0.45;
-      } else if (this.activeWeaponId === '40mm') {
+      } else if (this.activeWeaponId === '40mm' || this.activeWeaponId === '30mm') {
         this.groundRing.visible = true;
         this.groundRing.scale.setScalar(active.stats.splashRadius);
-        this.groundRingMat.opacity = 0.34;
+        this.groundRingMat.opacity = this.activeWeaponId === '40mm' ? 0.34 : 0.28;
       } else {
         this.groundRing.visible = false;
       }
@@ -698,7 +720,7 @@ export class WeaponSystem {
           this.scheduleSecondaryExplosion(dep.x, dep.z, 0.14, 30, 320, m.onImpactCallback);
         }
 
-        const result = this.entities.applyBlastDamage(imp.x, imp.z, 20, 650, 1.0);
+        const result = this.entities.applyBlastDamage(imp.x, imp.z, 20, 650, 1.0, null, { weaponId: 'laser' });
         for (const k of result.killed) {
           if (k.type === 'tank' || k.type === 'apc' || k.type === 'bunker' || k.spec.isBoss) {
             this.scheduleSecondaryExplosion(k.x, k.z, 0.35, k.spec.isBoss ? 26 : 16, 150, m.onImpactCallback);
@@ -712,6 +734,8 @@ export class WeaponSystem {
             hits: result.hits,
             killed: result.killed,
             friendlyHit: result.friendlyHit,
+            friendlyDamage: result.friendlyDamage,
+            friendlyDestroyed: result.friendlyDestroyed,
             ricochet: false,
             collapsed,
             fuelExploded: detonatedDepots.length > 0,
@@ -827,7 +851,7 @@ export class WeaponSystem {
           p.impact.x,
           p.impact.z,
           p.stats.splashRadius,
-          p.stats.damage * (p.weaponId === '105mm' ? 1.15 : 0.5)
+          p.stats.damage * (p.weaponId === 'gbu39' ? 1.45 : p.weaponId === '105mm' ? 1.15 : 0.5)
         );
         const collapsed = typeof bRes === 'number' ? bRes : bRes.collapsed;
         const detonatedDepots = typeof bRes === 'object' && bRes.detonatedDepots ? bRes.detonatedDepots : [];
@@ -837,12 +861,30 @@ export class WeaponSystem {
           this.scheduleSecondaryExplosion(dep.x, dep.z, 0.14, 30, 320, p.onImpactCallback);
         }
 
+        // GBU-39 SDB : pluie de 4 sous-munitions cluster autour du point d'impact !
+        if (p.weaponId === 'gbu39') {
+          for (let c = 0; c < 4; c++) {
+            const ang = (c / 4) * Math.PI * 2 + Math.random() * 0.55;
+            const dist = 12 + Math.random() * 14;
+            this.scheduleSecondaryExplosion(
+              p.impact.x + Math.cos(ang) * dist,
+              p.impact.z + Math.sin(ang) * dist,
+              0.14 + c * 0.09,
+              15,
+              185,
+              p.onImpactCallback
+            );
+          }
+        }
+
         const result = this.entities.applyBlastDamage(
           p.impact.x,
           p.impact.z,
           p.stats.splashRadius,
           p.stats.damage,
-          p.stats.armorPen
+          p.stats.armorPen,
+          null,
+          { weaponId: p.weaponId }
         );
 
         // Cook-off munitions pour chars, blindés VCI, boss et bunkers détruits
@@ -873,6 +915,8 @@ export class WeaponSystem {
             hits: result.hits,
             killed: result.killed,
             friendlyHit: result.friendlyHit,
+            friendlyDamage: result.friendlyDamage,
+            friendlyDestroyed: result.friendlyDestroyed,
             ricochet: result.ricochet,
             collapsed,
             fuelExploded: detonatedDepots.length > 0,
@@ -892,14 +936,18 @@ export class WeaponSystem {
         this.audio.playSecondaryExplosion?.(isFuel, this.computeSpatialAudio(sec.x, sec.z));
         this.camera.addShake(isFuel ? 1.85 : 0.85);
 
-        const res = this.entities.applyBlastDamage(sec.x, sec.z, sec.radius, sec.damage, 0.9);
-        if (sec.onImpactCallback && (res.killed.length > 0 || isFuel)) {
+        const res = this.entities.applyBlastDamage(sec.x, sec.z, sec.radius, sec.damage, 0.9, null, {
+          weaponId: isFuel ? 'fuel' : 'cookoff',
+        });
+        if (sec.onImpactCallback && (res.killed.length > 0 || res.friendlyHit || isFuel)) {
           sec.onImpactCallback({
             weaponId: 'secondary',
             impact: new THREE.Vector3(sec.x, 0, sec.z),
             hits: res.hits,
             killed: res.killed,
             friendlyHit: res.friendlyHit,
+            friendlyDamage: res.friendlyDamage,
+            friendlyDestroyed: res.friendlyDestroyed,
             collapsed: 0,
             isSecondary: true,
           });

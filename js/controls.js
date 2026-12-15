@@ -144,10 +144,14 @@ export class ControlManager {
       if (e.key === '1' || e.code === 'Digit1' || e.code === 'Numpad1') {
         this.cb.onSelectWeapon?.('25mm');
       } else if (e.key === '2' || e.code === 'Digit2' || e.code === 'Numpad2') {
-        this.cb.onSelectWeapon?.('40mm');
+        this.cb.onSelectWeapon?.('30mm');
       } else if (e.key === '3' || e.code === 'Digit3' || e.code === 'Numpad3') {
+        this.cb.onSelectWeapon?.('40mm');
+      } else if (e.key === '4' || e.code === 'Digit4' || e.code === 'Numpad4') {
         this.cb.onSelectWeapon?.('105mm');
-      } else if (e.key === '4' || e.code === 'Digit4' || e.code === 'Numpad4' || k === 'g') {
+      } else if (e.key === '5' || e.code === 'Digit5' || e.code === 'Numpad5') {
+        this.cb.onSelectWeapon?.('gbu39');
+      } else if (k === 'g') {
         this.cb.onFireLaserMissile?.();
       } else if (k === 'c') {
         this.cb.onToggleAutotrack?.();

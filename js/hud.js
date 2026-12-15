@@ -8,6 +8,8 @@ import { WEAPON_ORDER, WORLD_SCALE } from './config.js';
 export class TacticalHUD {
   constructor() {
     this.root = document.getElementById('hud-layer');
+    this.elTopBar = document.querySelector?.('.hud-top-bar') || null;
+    this._lastTopBarBottom = 0;
     this.canvas = document.getElementById('hud-canvas');
     this.ctx = this.canvas.getContext('2d');
 
@@ -240,7 +242,9 @@ export class TacticalHUD {
 
   updateMuteButton(muted) {
     if (this.elMuteBtn) {
-      this.elMuteBtn.textContent = muted ? 'AUDIO OFF [M]' : 'AUDIO ON [M]';
+      this.elMuteBtn.innerHTML = muted
+        ? 'MUET<span class="kbd-hint"> [M]</span>'
+        : 'AUDIO<span class="kbd-hint"> [M]</span>';
       this.elMuteBtn.classList.toggle('muted', muted);
     }
   }
@@ -350,7 +354,8 @@ export class TacticalHUD {
         ui.bar.style.width = `${Math.round(progress * 100)}%`;
         ui.bar.classList.add('danger');
       } else {
-        ui.status.textContent = id === '105mm' ? 'PRÊT [1/1]' : `OBUS ${st.ammo}/${st.maxAmmo}`;
+        ui.status.textContent =
+          id === '105mm' || id === 'gbu39' ? 'PRÊT [1/1]' : `OBUS ${st.ammo}/${st.maxAmmo}`;
         ui.bar.style.width = `${Math.round((st.ammo / st.maxAmmo) * 100)}%`;
         ui.bar.classList.remove('danger');
       }
@@ -476,9 +481,25 @@ export class TacticalHUD {
     }
     ctx.font = '600 11px "Consolas", "Courier New", monospace';
 
+    // Mesure dynamique du bandeau haut (.hud-top-bar) pour empêcher TOUT chevauchement sur mobile
+    let topBarBottom = 72;
+    if (this.elTopBar) {
+      const rect = this.elTopBar.getBoundingClientRect();
+      if (rect && rect.bottom > 10) {
+        topBarBottom = Math.ceil(rect.bottom);
+        if (Math.abs(topBarBottom - this._lastTopBarBottom) >= 2) {
+          this._lastTopBarBottom = topBarBottom;
+          this.root?.style.setProperty('--hud-top-bottom', `${topBarBottom}px`);
+        }
+      }
+    }
+
     const isCompact = this.width < 820 || this.height < 520;
     this.drawCornerBrackets(ctx, inkDim);
-    this.drawCompassTape(ctx, telemetry.heading, ink, inkDim);
+    // Sur smartphone compact paysage (<520px de haut), on évite d'encombrer le haut avec le compas
+    if (!isCompact || this.height >= 520) {
+      this.drawCompassTape(ctx, telemetry.heading, ink, inkDim, isCompact ? Math.max(82, topBarBottom + 16) : 78);
+    }
 
     if (!isCompact) {
       this.drawTelemetryPanel(ctx, telemetry, flirMode, fps, ink, inkDim, inkAlert, engineTelemetry);
@@ -502,15 +523,18 @@ export class TacticalHUD {
       this.drawDistanceScale(ctx, camera, aimGroundPoint, ink, inkDim);
     }
 
-    // Vérifier proximité tirs alliés (DANGER CLOSE)
+    // Vérifier proximité tirs alliés (DANGER TIR AMI — seul le 25 mm est 100 % sûr près des alliés !)
     let dangerClose = false;
     const activeW = weapons.getActiveState();
-    const dangerDist = activeW ? Math.max(18, activeW.stats.splashRadius * 0.95) : 20;
-    for (const a of entities.allies) {
-      if (!a.alive) continue;
-      if (Math.hypot(a.x - aimGroundPoint.x, a.z - aimGroundPoint.z) < dangerDist) {
-        dangerClose = true;
-        break;
+    const isSafeNearAllies = weapons.activeWeaponId === '25mm';
+    if (!isSafeNearAllies && activeW) {
+      const dangerDist = Math.max(18, activeW.stats.splashRadius + 10);
+      for (const a of entities.allies) {
+        if (!a.alive) continue;
+        if (Math.hypot(a.x - aimGroundPoint.x, a.z - aimGroundPoint.z) < dangerDist) {
+          dangerClose = true;
+          break;
+        }
       }
     }
 
@@ -563,9 +587,9 @@ export class TacticalHUD {
     ctx.stroke();
   }
 
-  drawCompassTape(ctx, headingDeg, ink, inkDim) {
+  drawCompassTape(ctx, headingDeg, ink, inkDim, yPos = 78) {
     const cx = this.width * 0.5;
-    const y = 78;
+    const y = yPos;
     const halfW = Math.min(180, this.width * 0.22);
     const pxPerDeg = 3.2;
 
@@ -1270,6 +1294,51 @@ export class TacticalHUD {
         ctx.arc(rx, ry, 27 + bloom * 0.35, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * heatRatio);
         ctx.stroke();
       }
+    } else if (id === '30mm') {
+      // Réticule AC-130J GAU-23/A 30 mm Bushmaster II : losange APHEI de précision + bras gradués + jauge bande
+      const projPx = camera.worldRadiusToScreenPixels(
+        aimGroundPoint,
+        st.stats.splashRadius,
+        this.width,
+        this.height
+      );
+      const r = Math.max(18, Math.min(54, projPx)) + bloom * 0.45;
+      const d = 12 + bloom * 0.45;
+
+      ctx.beginPath();
+      ctx.moveTo(rx, ry - d);
+      ctx.lineTo(rx + d, ry);
+      ctx.lineTo(rx, ry + d);
+      ctx.lineTo(rx - d, ry);
+      ctx.closePath();
+      ctx.stroke();
+
+      const arm = Math.max(34, r + 14);
+      ctx.beginPath();
+      ctx.moveTo(rx - arm, ry); ctx.lineTo(rx - d - 4, ry);
+      ctx.moveTo(rx + d + 4, ry); ctx.lineTo(rx + arm, ry);
+      ctx.moveTo(rx, ry - arm * 0.72); ctx.lineTo(rx, ry - d - 4);
+      ctx.moveTo(rx, ry + d + 4); ctx.lineTo(rx, ry + arm * 0.72);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.strokeStyle = inkDim;
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(rx, ry, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillRect(rx - 1.4, ry - 1.4, 2.8, 2.8);
+
+      const barW = 46;
+      const by = ry + d + 14;
+      const ratio = st.reloading ? 1 - st.reloadTimer / st.stats.reloadTime : st.ammo / Math.max(1, st.maxAmmo);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+      ctx.fillRect(rx - barW * 0.5, by, barW, 3.5);
+      ctx.fillStyle = st.reloading ? inkAlert : mainColor;
+      ctx.fillRect(rx - barW * 0.5, by, barW * Math.max(0, Math.min(1, ratio)), 3.5);
     } else if (id === '40mm') {
       // Réticule Shadow Company Bofors 40 mm : longs bras gradués (mil-dots) + boîte de dispersion + pips d'obus
       const projPx = camera.worldRadiusToScreenPixels(
@@ -1395,15 +1464,63 @@ export class TacticalHUD {
         ctx.fillStyle = inkAlert;
         ctx.fillRect(rx - barW * 0.5, by, barW * prog, 4);
       }
+    } else if (id === 'gbu39') {
+      // Réticule AC-130J GBU-39 SDB : grande zone GPS/Cluster + portes diagonales X + barre soute BRU-61
+      const projPx = camera.worldRadiusToScreenPixels(
+        aimGroundPoint,
+        st.stats.splashRadius,
+        this.width,
+        this.height
+      );
+      const r = Math.max(58, Math.min(175, projPx)) + bloom * 0.6;
+
+      ctx.save();
+      ctx.strokeStyle = dangerClose ? inkAlert : 'rgba(255, 209, 102, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([12, 6]);
+      ctx.beginPath();
+      ctx.arc(rx, ry, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([4, 6]);
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(rx, ry, r * 0.52, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const inner = 14;
+      const outer = Math.min(r * 0.82, 68);
+      ctx.strokeStyle = mainColor;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        ctx.moveTo(rx + sx * inner, ry + sy * inner);
+        ctx.lineTo(rx + sx * outer, ry + sy * outer);
+      }
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (st.reloading) {
+        const prog = 1 - st.reloadTimer / st.stats.reloadTime;
+        const barW = 92;
+        const by = ry + Math.min(r * 0.65, 64) + 12;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+        ctx.fillRect(rx - barW * 0.5, by, barW, 4.5);
+        ctx.fillStyle = inkAlert;
+        ctx.fillRect(rx - barW * 0.5, by, barW * prog, 4.5);
+      }
     }
 
-    // Alerte DANGER CLOSE si viseur sur troupes alliées
+    // Alerte DANGER TIR AMI si viseur sur troupes alliées (hors 25 mm)
     if (dangerClose) {
       ctx.font = '700 10px "Consolas", monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = inkAlert;
-      const warnY = ry - (id === '105mm' ? 62 : id === '40mm' ? 38 : 32);
-      ctx.fillText('! DANGER PROCHE ALLIÉS !', rx, warnY);
+      const warnY = ry - (id === 'gbu39' ? 76 : id === '105mm' ? 62 : id === '40mm' ? 38 : 34);
+      ctx.fillText('! DANGER TIR AMI · PASSEZ AU 25 MM !', rx, warnY);
     }
 
     // Statut calibre & temps de vol dynamique + indicateur Désignateur Laser actif
@@ -1422,7 +1539,7 @@ export class TacticalHUD {
       ctx.restore();
     }
 
-    const tagY = ry + (id === '105mm' ? 68 : id === '40mm' ? 42 : 36);
+    const tagY = ry + (id === 'gbu39' ? 78 : id === '105mm' ? 68 : id === '40mm' ? 42 : 36);
     if (st.overheated) {
       ctx.fillStyle = inkAlert;
       ctx.fillText('SURCHAUFFE · REFROIDISSEMENT', rx, tagY);

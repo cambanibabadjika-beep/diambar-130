@@ -37,10 +37,32 @@ export const WEAPONS = {
     shakeImpact: 0.11,
     tracerWidth: 0.38,
     reticleType: '25mm',
+    friendlyFireExempt: true,
+  },
+  '30mm': {
+    id: '30mm',
+    key: '2',
+    name: 'Canon Chaîne GAU-23/A Bushmaster II 30 mm',
+    shortName: '30 MM',
+    role: 'Canon perforant APHEI — Pick-ups, VCI, Batteries SAM & Infanterie groupée',
+    fireRate: 3.8,
+    damage: 76,
+    splashRadius: 9.4,
+    // Bushmaster II 30×173 mm APHEI : ~1 080 m/s en sortie de tube (très tendu !)
+    muzzleVelocity: 1080,
+    spread: 0.72,
+    armorPen: 0.74,
+    usesHeat: false,
+    magazineSize: 24,
+    reloadTime: 2.1,
+    shakeFire: 0.34,
+    shakeImpact: 0.42,
+    tracerWidth: 0.62,
+    reticleType: '30mm',
   },
   '40mm': {
     id: '40mm',
-    key: '2',
+    key: '3',
     name: 'Canon Auto Bofors L/60 40 mm',
     shortName: '40 MM',
     role: 'Canon automatique — Blindés VCI, SAM, Grad & Petits groupes',
@@ -61,7 +83,7 @@ export const WEAPONS = {
   },
   '105mm': {
     id: '105mm',
-    key: '3',
+    key: '4',
     name: 'Obusier Lourd M102 105 mm',
     shortName: '105 MM',
     role: 'Artillerie lourde — Chars MBT, Bunkers & Colonnes compactes',
@@ -80,9 +102,30 @@ export const WEAPONS = {
     tracerWidth: 1.48,
     reticleType: '105mm',
   },
+  gbu39: {
+    id: 'gbu39',
+    key: '5',
+    name: 'Bombe Planante Guidée GBU-39 SDB',
+    shortName: 'GBU-39',
+    role: 'Frappe stratégique AC-130J — Sous-munitions & onde thermobarique géante (46 m)',
+    fireRate: 0.25,
+    damage: 640,
+    splashRadius: 46.0,
+    // Largage guidé à ailes déployables : vol plané long avec sifflement distinctif
+    muzzleVelocity: 415,
+    spread: 0.55,
+    armorPen: 1.0,
+    usesHeat: false,
+    magazineSize: 1,
+    reloadTime: 8.5,
+    shakeFire: 0.62,
+    shakeImpact: 3.35,
+    tracerWidth: 1.72,
+    reticleType: 'gbu39',
+  },
 };
 
-export const WEAPON_ORDER = ['25mm', '40mm', '105mm'];
+export const WEAPON_ORDER = ['25mm', '30mm', '40mm', '105mm', 'gbu39'];
 
 /**
  * Manuel technique complet affiché dans l'Armurerie de l'Armée de l'Air du Sénégal
@@ -103,11 +146,28 @@ export const WEAPON_ENCYCLOPEDIA = [
     zoneDoctrine:
       'Quartier urbain Al-Qasr, ruelles, périmètre immédiat du Convoi Diambar et abords de la zone d\'extraction (LZ).',
     proTip:
-      'Tirez par rafales courtes de 1 à 2 secondes pour garder la chaleur sous 75 %. N\'insistez pas sur les chars lourds MBT : les obus de 25 mm ricochent sur leur blindage épais !',
+      'Seule arme SANS TIR AMI : utilisez impérativement le 25 mm quand des ennemis collent nos soldats ou le convoi Diambar ! Tirez par rafales de 1 à 2 secondes pour éviter la surchauffe.',
+  },
+  {
+    id: '30mm',
+    keyHint: 'TOUCHE [2]',
+    category: 'CANON CHAÎNE AC-130J · PERFORANT APHEI',
+    title: 'GAU-23/A Bushmaster II 30 mm',
+    audioTest: '30mm',
+    summary:
+      'Canon-chaîne de nouvelle génération embarqué sur l\'AC-130J Ghostrider. Tire des obus perforants-explosifs APHEI de 30×173 mm à très haute vitesse (1 080 m/s) avec un chargeur généreux de 24 coups.',
+    mechanics:
+      'Trajectoire ultra-tendue (temps de vol très court) et excellente pénétration blindage (74 %) : pulvérise pick-ups, VCI et batteries SAM en quelques coups précis. ATTENTION : ses éclats APHEI infligent des dégâts de tir ami — ne tirez pas sur les balises IR alliées !',
+    bestTargets:
+      'Pick-ups rapides, blindés légers VCI, camions de transport, batteries SAM mobiles et sections d\'infanterie à découvert.',
+    zoneDoctrine:
+      'Axes routiers rapides, ponts et poursuites de véhicules ennemis où le 40 mm est trop lent en cadence.',
+    proTip:
+      'Le 30 mm est le roi de la précision contre les cibles rapides. Maintenez la gâchette pour une rafale lourde rythmée, mais passez au 25 mm dès que l\'ennemi approche nos alliés !',
   },
   {
     id: '40mm',
-    keyHint: 'TOUCHE [2]',
+    keyHint: 'TOUCHE [3]',
     category: 'POLYVALENT · ANTI-BLINDÉ LÉGER',
     title: 'Canon Automatique Bofors L/60 40 mm',
     audioTest: '40mm',
@@ -124,7 +184,7 @@ export const WEAPON_ENCYCLOPEDIA = [
   },
   {
     id: '105mm',
-    keyHint: 'TOUCHE [3]',
+    keyHint: 'TOUCHE [4]',
     category: 'ARTILLERIE LOURDE · DESTRUCTION DE ZONE',
     title: 'Obusier Lourd M102 105 mm',
     audioTest: '105mm',
@@ -137,11 +197,28 @@ export const WEAPON_ENCYCLOPEDIA = [
     zoneDoctrine:
       'Raffinerie, barrages routiers, positions de bunkers autour de la LZ et grands axes d\'approche loin de nos soldats.',
     proTip:
-      'Anticipez toujours 1,2 seconde devant un char en marche ! N\'utilisez JAMAIS le 105 mm si l\'alerte « DANGER PROCHE ALLIÉS » s\'affiche : le souffle blesserait les forces sénégalaises.',
+      'Anticipez toujours 1,2 seconde devant un char en marche ! N\'utilisez JAMAIS le 105 mm si l\'alerte « DANGER TIR AMI » s\'affiche : le souffle inflige des dégâts lourds aux forces sénégalaises.',
+  },
+  {
+    id: 'gbu39',
+    keyHint: 'TOUCHE [5]',
+    category: 'FRAPPE STRATÉGIQUE AC-130J · BOMBE PLANANTE',
+    title: 'Bombe Planante Guidée GBU-39 SDB (Cluster)',
+    audioTest: 'gbu39',
+    summary:
+      'Munition guidée de précision de 113 kg larguée depuis les pylônes d\'aile de l\'AC-130J. Déclenche une détonation thermobarique géante suivie d\'une pluie de sous-munitions secondaires sur 46 mètres de rayon.',
+    mechanics:
+      'Temps de vol plané long avec sifflement aérodynamique caractéristique, rechargement 8,5 s, pénétration blindage 100 % et 640 dégâts de base + 4 explosions secondaires en grappe. DÉGÂTS AMI MAJEURS : à proscrire près des forces alliées !',
+    bestTargets:
+      'Colonnes blindées entières, Char Boss T-90M, complexes de bunkers, dépôts de carburant et vagues massives en approche.',
+    zoneDoctrine:
+      'Carrefours encombrés, ponts saturés d\'ennemis et points d\'apparition lointains avant que l\'ennemi n\'atteigne le périmètre allié.',
+    proTip:
+      'Larguez la GBU-39 sur un goulot d\'étranglement où convergent chars et VCI : le souffle géant + la pluie de sous-munitions nettoient tout le secteur d\'un seul coup !',
   },
   {
     id: 'laser',
-    keyHint: 'TOUCHE [G] ou [4]',
+    keyHint: 'TOUCHE [G]',
     category: 'FRAPPE CHIRURGICALE · GUIDAGE LASER ACTIF',
     title: 'Missile Air-Sol Guidé Laser AGM-114',
     audioTest: 'laser',
@@ -255,6 +332,23 @@ export const UPGRADE_CATALOG = [
     costs: [400, 900, 1600],
     maxLevel: 3,
   },
+  // 30mm Bushmaster II
+  {
+    key: 'w30_power',
+    weapon: '30mm',
+    name: 'Obus APHEI Uranium Appauvri',
+    desc: '+20% dégâts, +10% rayon d\'éclats et pénétration blindage renforcée par niveau.',
+    costs: [420, 900, 1650],
+    maxLevel: 3,
+  },
+  {
+    key: 'w30_magazine',
+    weapon: '30mm',
+    name: 'Bande Alimentation 30 mm',
+    desc: '+8 obus par bande (24 → 32 → 40 → 48) et -14% temps de rechargement par niveau.',
+    costs: [400, 850, 1550],
+    maxLevel: 3,
+  },
   // 40mm
   {
     key: 'w40_magazine',
@@ -305,6 +399,23 @@ export const UPGRADE_CATALOG = [
     costs: [500, 1050, 1900],
     maxLevel: 3,
   },
+  // GBU-39 SDB
+  {
+    key: 'wgbu_yield',
+    weapon: 'gbu39',
+    name: 'Ogive Cluster Thermobarique',
+    desc: '+18% dégâts et +14% rayon de frappe géant par niveau (+ sous-munitions renforcées).',
+    costs: [650, 1400, 2500],
+    maxLevel: 3,
+  },
+  {
+    key: 'wgbu_reload',
+    weapon: 'gbu39',
+    name: 'Racks Rapides BRU-61/A',
+    desc: '-16% temps de rechargement des bombes planantes GBU-39 par niveau.',
+    costs: [550, 1200, 2200],
+    maxLevel: 3,
+  },
   // Systèmes AC-130
   {
     key: 'sys_flares',
@@ -336,12 +447,16 @@ export const DEFAULT_UPGRADES = {
   w25_cooling: 0,
   w25_damage: 0,
   w25_firerate: 0,
+  w30_power: 0,
+  w30_magazine: 0,
   w40_magazine: 0,
   w40_reload: 0,
   w40_splash: 0,
   w105_reload: 0,
   w105_power: 0,
   w105_velocity: 0,
+  wgbu_yield: 0,
+  wgbu_reload: 0,
   sys_flares: 0,
   sys_optics: 0,
   sys_hull: 0,
@@ -361,6 +476,13 @@ export function getUpgradedWeaponStats(weaponId, upgrades = DEFAULT_UPGRADES) {
     s.armorPen = Math.min(0.75, base.armorPen + 0.08 * u.w25_damage);
     s.fireRate = base.fireRate * (1 + 0.14 * u.w25_firerate);
     s.spread = Math.max(0.5, base.spread * Math.pow(0.86, u.w25_firerate) * opticsDispMult);
+  } else if (weaponId === '30mm') {
+    s.damage = base.damage * (1 + 0.20 * (u.w30_power || 0));
+    s.splashRadius = base.splashRadius * (1 + 0.10 * (u.w30_power || 0));
+    s.armorPen = Math.min(0.95, base.armorPen + 0.06 * (u.w30_power || 0));
+    s.magazineSize = base.magazineSize + 8 * (u.w30_magazine || 0);
+    s.reloadTime = base.reloadTime * Math.pow(0.86, u.w30_magazine || 0);
+    s.spread = base.spread * opticsDispMult;
   } else if (weaponId === '40mm') {
     s.magazineSize = base.magazineSize + 2 * u.w40_magazine;
     s.reloadTime = base.reloadTime * Math.pow(0.83, u.w40_reload);
@@ -373,6 +495,11 @@ export function getUpgradedWeaponStats(weaponId, upgrades = DEFAULT_UPGRADES) {
     s.damage = base.damage * (1 + 0.22 * u.w105_power);
     // Propulsion Haute Vélocité : +16,3 % de vitesse initiale par niveau, soit -14 % de temps de vol
     s.muzzleVelocity = base.muzzleVelocity * Math.pow(1 / 0.86, u.w105_velocity);
+    s.spread = base.spread * opticsDispMult;
+  } else if (weaponId === 'gbu39') {
+    s.damage = base.damage * (1 + 0.18 * (u.wgbu_yield || 0));
+    s.splashRadius = base.splashRadius * (1 + 0.14 * (u.wgbu_yield || 0));
+    s.reloadTime = base.reloadTime * Math.pow(0.84, u.wgbu_reload || 0);
     s.spread = base.spread * opticsDispMult;
   }
   // Temps de vol de référence (portée oblique type ~3 189 m), dérivé de la vitesse initiale réelle.

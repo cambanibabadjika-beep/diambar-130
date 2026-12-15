@@ -414,18 +414,30 @@ body.in-combat {
 }
 
 @media (max-width: 780px), (max-height: 540px) {
-  .hud-fco-callout {
-    top: 86px;
-    padding: 5px 9px;
-    font-size: 10px;
-    gap: 6px;
+  .kbd-hint {
+    display: none;
   }
 
-  .fco-text {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+  .hud-fco-callout {
+    top: calc(var(--hud-top-bottom, 84px) + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: auto;
+    max-width: calc(100vw - 16px);
+    box-sizing: border-box;
+    padding: 5px 8px;
+    font-size: 9.5px;
+    gap: 6px;
+    white-space: nowrap;
     overflow: hidden;
+  }
+
+  .hud-fco-callout .fco-text {
+    display: block;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -645,20 +657,31 @@ body.in-combat {
   transform: translateX(-50%);
   z-index: 20;
   display: flex;
-  gap: 10px;
+  gap: 7px;
+  max-width: calc(100vw - 24px);
   pointer-events: auto;
 }
 
 .weapon-card {
-  width: 172px;
+  width: clamp(114px, 12.4vw, 152px);
   background: rgba(6, 11, 10, 0.78);
   border: 1px solid rgba(160, 245, 200, 0.28);
   color: var(--text-main);
-  padding: 8px 10px;
+  padding: 7px 9px;
   text-align: left;
   font-family: var(--mono);
   cursor: pointer;
   transition: transform 0.12s, border-color 0.15s, background 0.15s;
+}
+
+.weapon-gbu-card {
+  border-color: rgba(255, 198, 72, 0.45);
+}
+
+.weapon-gbu-card.active {
+  border-color: #ffd166;
+  background: rgba(46, 32, 10, 0.9);
+  box-shadow: 0 0 18px rgba(255, 209, 102, 0.28);
 }
 
 .weapon-card:hover {
@@ -2039,37 +2062,70 @@ body.in-combat {
     left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right));
     top: max(6px, env(safe-area-inset-top));
-    gap: 5px;
+    gap: 4px;
+    box-sizing: border-box;
   }
 
   .hud-box {
-    padding: 5px 8px;
+    padding: 4px 7px;
+    min-width: 0;
+    box-sizing: border-box;
   }
 
   .hud-left-stats {
     min-width: 0;
+    overflow: hidden;
     gap: 2px;
   }
 
   .hud-mission-row {
+    gap: 5px;
+    font-size: 9.5px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow: hidden;
+    align-items: center;
+  }
+
+  #hud-mission-name {
+    max-width: 38vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 1;
+  }
+
+  .hud-metrics-row {
     gap: 6px;
-    font-size: 10px;
-    flex-wrap: wrap;
+    white-space: nowrap;
+    align-items: baseline;
   }
 
   .hud-score-val {
-    font-size: 15px;
+    font-size: 13.5px;
+  }
+
+  .hud-quick-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 3px;
+    flex-shrink: 0;
   }
 
   .hud-mini-btn {
     padding: 4px 6px;
     font-size: 9px;
+    white-space: nowrap;
+    line-height: 1.1;
   }
 
-  /* Sur mobile, le clavier/raccourcis redondants sont déjà dans le pad pouce droit */
+  /* Sur mobile, les raccourcis redondants sont déjà dans le pad pouce droit */
   #hud-day-btn,
   #hud-flir-btn,
-  #hud-zoom-btn {
+  #hud-zoom-btn,
+  #hud-track-btn {
     display: none;
   }
 
@@ -2082,7 +2138,7 @@ body.in-combat {
   .hud-radar-wrap {
     right: auto;
     left: max(8px, env(safe-area-inset-left));
-    bottom: max(76px, calc(env(safe-area-inset-bottom) + 68px));
+    bottom: max(74px, calc(env(safe-area-inset-bottom) + 66px));
     padding: 3px;
     display: none;
   }
@@ -2098,16 +2154,16 @@ body.in-combat {
 
   .hud-weapons-dock {
     bottom: max(6px, env(safe-area-inset-bottom));
-    gap: 5px;
-    width: min(360px, calc(100vw - 16px));
+    gap: 3px;
+    width: min(440px, calc(100vw - 14px));
     justify-content: center;
   }
 
   .weapon-card {
     flex: 1 1 0;
     width: auto;
-    min-width: 82px;
-    padding: 5px 7px;
+    min-width: 0;
+    padding: 4px 5px;
   }
 
   .weapon-key {
@@ -2121,25 +2177,40 @@ body.in-combat {
   }
 
   .weapon-title {
-    font-size: 10.5px;
+    font-size: 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .weapon-meta {
-    font-size: 8.5px;
-    margin-bottom: 3px;
+    font-size: 7.5px;
+    margin-bottom: 2px;
+    white-space: nowrap;
+    overflow: hidden;
   }
 
-  .hud-banner {
-    top: 84px;
-    font-size: 12px;
-    padding: 6px 12px;
-    max-width: 88vw;
+  .weapon-meta > span:last-child {
+    display: none;
   }
 
   .hud-sam-alert {
-    top: 56px;
+    top: calc(var(--hud-top-bottom, 84px) + 6px);
+    max-width: calc(100vw - 16px);
+    font-size: 9.5px;
+    padding: 4px 8px;
+  }
+
+  .hud-boss-bar {
+    top: calc(var(--hud-top-bottom, 84px) + 34px);
+    width: min(320px, calc(100vw - 18px));
+  }
+
+  .hud-banner {
+    top: calc(var(--hud-top-bottom, 84px) + 42px);
     font-size: 11px;
     padding: 5px 10px;
+    max-width: calc(100vw - 18px);
   }
 
   .panel {
@@ -2284,15 +2355,61 @@ body.in-combat {
   }
 }
 
-/* 2. Ajustements spécifiques Mobile PORTRAIT (écran étroit vertical) */
+/* 2. Ajustements spécifiques Mobile PORTRAIT (écran étroit vertical) — ZERO chevauchement */
 @media (max-width: 780px) and (orientation: portrait) {
   .hud-top-bar {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    gap: 4px;
   }
 
   .hud-ally-panel {
+    grid-column: 1 / 2;
+    grid-row: 1;
+    order: 0;
+    padding: 4px 7px;
+  }
+
+  .ally-head {
+    font-size: 9.5px;
+    gap: 4px;
+  }
+
+  #hud-ally-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hud-quick-actions {
+    grid-column: 2 / 3;
+    grid-row: 1;
+    align-self: stretch;
+  }
+
+  .hud-left-stats {
     grid-column: 1 / -1;
-    order: -1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 8px;
+    gap: 6px;
+  }
+
+  .hud-left-stats .hud-mission-row {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .hud-left-stats .hud-metrics-row {
+    flex-shrink: 0;
+  }
+
+  #hud-timer {
+    display: none;
   }
 
   .touch-right-pad {
@@ -2313,14 +2430,15 @@ body.in-combat {
 /* 3. Ajustements spécifiques Mobile PAYSAGE (ex: 844x390, 915x412, 740x360) */
 @media (max-height: 540px) and (orientation: landscape) {
   .hud-top-bar {
-    grid-template-columns: minmax(140px, 1fr) minmax(150px, 240px) auto;
-    align-items: center;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
+    align-items: stretch;
+    gap: 5px;
   }
 
   .hud-weapons-dock {
-    left: max(10px, env(safe-area-inset-left));
+    left: max(8px, env(safe-area-inset-left));
     transform: none;
-    width: min(330px, 46vw);
+    width: min(390px, 55vw);
   }
 
   .touch-hint {
@@ -2906,25 +3024,25 @@ body.in-combat {
   }
 
   .hud-fco-callout {
-    top: 94px;
-    max-width: calc(100vw - 16px);
+    top: calc(var(--hud-top-bottom, 82px) + 6px);
+    max-width: calc(100vw - 14px);
   }
 
   .hud-banner {
-    top: 134px;
+    top: calc(var(--hud-top-bottom, 82px) + 40px);
   }
 }
 
 /* Paysage smartphone (ex: 640x360, 844x390, 915x412) : tout tient proprement sur 1 écran sans débordement */
 @media (max-height: 540px) and (orientation: landscape) {
   .hud-top-bar {
-    grid-template-columns: minmax(110px, 1fr) minmax(135px, 210px) auto;
-    align-items: center;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
+    align-items: stretch;
   }
 
   .hud-fco-callout {
-    top: 46px;
-    max-width: min(460px, 68vw);
+    top: calc(var(--hud-top-bottom, 50px) + 5px);
+    max-width: min(460px, calc(100vw - 24px));
     padding: 4px 8px;
     font-size: 9.5px;
   }
@@ -2937,7 +3055,7 @@ body.in-combat {
   }
 
   .hud-banner {
-    top: 78px;
+    top: calc(var(--hud-top-bottom, 50px) + 34px);
     font-size: 10.5px;
     padding: 4px 10px;
   }
@@ -2945,13 +3063,13 @@ body.in-combat {
   .hud-weapons-dock {
     left: max(8px, env(safe-area-inset-left));
     transform: none;
-    width: min(290px, 45vw);
-    gap: 4px;
+    width: min(390px, 55vw);
+    gap: 3px;
   }
 
   .hud-weapons-dock .weapon-card {
     min-width: 0;
-    padding: 4px 5px;
+    padding: 4px 4px;
   }
 
   .touch-right-pad {

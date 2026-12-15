@@ -59,11 +59,15 @@ export class GunshipGame {
     this.weapons.onWeaponFired = (weaponId) => {
       this.hud.triggerWeaponKick?.(weaponId);
       if (this._gamepadConnected) {
-        if (weaponId === '105mm') this.engine.gamepad.rumble(220, 0.75, 1.0);
+        if (weaponId === 'gbu39') this.engine.gamepad.rumble(260, 0.85, 1.0);
+        else if (weaponId === '105mm') this.engine.gamepad.rumble(220, 0.75, 1.0);
         else if (weaponId === '40mm') this.engine.gamepad.rumble(110, 0.4, 0.65);
+        else if (weaponId === '30mm') this.engine.gamepad.rumble(70, 0.28, 0.45);
         else this.engine.gamepad.rumble(35, 0.16, 0.22);
       }
-      if (weaponId === '105mm' && this._crew105Cooldown <= 0 && !this.spottedTarget) {
+      if (weaponId === 'gbu39' && !this.spottedTarget) {
+        this.emitRadio('Bombe planante GBU-39 larguée ! Impact thermobarique imminent !', 'info', true, { urgent: false });
+      } else if (weaponId === '105mm' && this._crew105Cooldown <= 0 && !this.spottedTarget) {
         this._crew105Cooldown = 14;
         const lines = ['Obus 105 parti !', 'Tir 105 en vol, attention à l\'impact !'];
         this.emitRadio(lines[Math.floor(Math.random() * lines.length)], 'info', true, { urgent: false });
@@ -75,13 +79,17 @@ export class GunshipGame {
         if (this._crew105Cooldown <= 6 && !this.spottedTarget) {
           this.emitRadio('105 prête, feu à volonté !', 'confirm', true, { urgent: false });
         }
+      } else if (weaponId === 'gbu39') {
+        this.hud.flashBanner('BOMBE GBU-39 SDB · PARÉE EN SOUTE');
       }
     };
     this.weapons.onWeaponSwitched = (weaponId) => {
       const labels = {
-        '25mm': 'GAU-12 25 MM · ARMÉ',
+        '25mm': 'GAU-12 25 MM · SÛR PRÈS ALLIÉS',
+        '30mm': 'GAU-23/A 30 MM BUSHMASTER · ARMÉ',
         '40mm': 'BOFORS L/60 40 MM · ARMÉ',
         '105mm': 'OBUSIER M102 105 MM · ARMÉ',
+        gbu39: 'GBU-39 SDB CLUSTER · ARMÉE',
       };
       if (labels[weaponId]) this.hud.flashBanner(labels[weaponId]);
     };
@@ -115,7 +123,7 @@ export class GunshipGame {
     this.spottedTarget = null;
     this.spotterCooldown = 3.0;
     this._announcedEnemyIds = new Set();
-    this.killsByWeapon = { '25mm': 0, '40mm': 0, '105mm': 0, other: 0 };
+    this.killsByWeapon = { '25mm': 0, '30mm': 0, '40mm': 0, '105mm': 0, gbu39: 0, other: 0 };
     this.ricochetWarnCooldown = 0;
     this.newMedalsRun = [];
 
@@ -234,7 +242,7 @@ export class GunshipGame {
     this.kills = 0;
     this.tanksKilledRun = 0;
     this.missilesFlaredRun = 0;
-    this.killsByWeapon = { '25mm': 0, '40mm': 0, '105mm': 0, other: 0 };
+    this.killsByWeapon = { '25mm': 0, '30mm': 0, '40mm': 0, '105mm': 0, gbu39: 0, other: 0 };
     this.trackedTarget = null;
     this.spottedTarget = null;
     this.spotterCooldown = 3.2;
@@ -696,7 +704,7 @@ export class GunshipGame {
 
   // ==================== IMPACTS, SCORING & MÉDAILLES ====================
 
-  handleImpact({ weaponId, impact, hits, killed, friendlyHit, ricochet, collapsed, fuelExploded, isSecondary }) {
+  handleImpact({ weaponId, impact, hits, killed, friendlyHit, friendlyDamage = 0, friendlyDestroyed = false, ricochet, collapsed, fuelExploded, isSecondary }) {
     if (hits > 0) {
       this.hud.triggerHitMarker(killed.length > 0);
     }
@@ -721,10 +729,33 @@ export class GunshipGame {
       this.tryUnlockMedal('fuel_domino');
     }
 
-    if (friendlyHit && this.friendlyWarnCooldown <= 0) {
-      this.friendlyWarnCooldown = 3.5;
-      this.audio.playAlertBeep?.();
-      this.emitRadio('ATTENTION SPECTRE-1 ! Tir dangereux près des forces alliées ! Vérifiez les balises IR !', 'danger', true);
+    if (friendlyHit) {
+      const dmgInt = Math.max(1, Math.round(friendlyDamage || 0));
+      this.score = Math.max(0, this.score - 150);
+      this.hud.addKillFeed('TIR AMI', `ALLIÉS TOUCHÉS (-${dmgInt} PV)`, -150, true);
+      const ffPos = this.orbitalCamera.worldToScreen(
+        new THREE.Vector3(impact.x, 5, impact.z),
+        window.innerWidth,
+        window.innerHeight
+      );
+      if (ffPos.visible) {
+        this.hud.spawnFloatingText(ffPos.x, ffPos.y, `TIR AMI ! -${dmgInt} PV`, true);
+      }
+      if (friendlyDestroyed) {
+        this.hud.flashBanner('⚠ UNITÉ ALLIÉE DÉTRUITE PAR TIR AMI !');
+      } else {
+        this.hud.flashBanner(`⚠ TIR AMI ! -${dmgInt} PV ALLIÉS (PASSEZ AU 25 MM)`);
+      }
+      if (this.friendlyWarnCooldown <= 0) {
+        this.friendlyWarnCooldown = 2.6;
+        this.audio.playAlertBeep?.();
+        this.emitRadio(
+          'CESSEZ LE FEU SPECTRE-1 ! Vous touchez nos forces alliées ! Seul le 25 millimètres est sans danger près des balises IR !',
+          'danger',
+          true,
+          { urgent: true }
+        );
+      }
     }
 
     if (collapsed > 0) {
@@ -741,13 +772,17 @@ export class GunshipGame {
         ? 'COOK-OFF'
         : weaponId === 'laser'
         ? 'AGM-114'
+        : weaponId === 'gbu39'
+        ? 'GBU-39'
         : weaponId === '105mm'
         ? '105 MM'
         : weaponId === '40mm'
         ? '40 MM'
+        : weaponId === '30mm'
+        ? '30 MM'
         : '25 MM';
 
-      const wKey = weaponId === '25mm' || weaponId === '40mm' || weaponId === '105mm' ? weaponId : 'other';
+      const wKey = ['25mm', '30mm', '40mm', '105mm', 'gbu39'].includes(weaponId) ? weaponId : 'other';
 
       let wavePoints = 0;
       let killedSpotted = false;

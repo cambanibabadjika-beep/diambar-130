@@ -862,7 +862,7 @@ export class EntityManager {
     }
   }
 
-  applyBlastDamage(x, z, radius, baseDamage, armorPen, onKillCallback) {
+  applyBlastDamage(x, z, radius, baseDamage, armorPen, onKillCallback = null, options = {}) {
     const killed = [];
     let hits = 0;
     let ricochet = false;
@@ -930,18 +930,32 @@ export class EntityManager {
       }
     }
 
+    // Dégâts de tir ami réels pour TOUTES les armes SAUF le 25 mm (appui rapproché chirurgical sans danger alliés)
+    const weaponId = options?.weaponId || null;
+    const exemptFriendlyFire = weaponId === '25mm';
     let friendlyHit = false;
-    for (const a of this.allies) {
-      if (!a.alive) continue;
-      const dist = Math.hypot(a.x - x, a.z - z);
-      const safeDist = a.kind === 'base' ? 18 : 9;
-      if (dist < Math.min(radius * 0.75, safeDist)) {
-        friendlyHit = true;
-        this.damageAlly(a, Math.min(35, baseDamage * 0.12));
+    let friendlyDamage = 0;
+    let friendlyDestroyed = false;
+
+    if (!exemptFriendlyFire) {
+      for (const a of this.allies) {
+        if (!a.alive) continue;
+        const dist = Math.hypot(a.x - x, a.z - z);
+        const allyHitRadius = a.kind === 'base' ? 16 : 6.8;
+        const effectiveAllyRadius = radius + allyHitRadius;
+        if (dist <= effectiveAllyRadius) {
+          const falloff = Math.max(0.32, 1 - (dist / (effectiveAllyRadius + 2)) * 0.64);
+          const dmg = Math.max(12, Math.round(baseDamage * falloff * 0.52));
+          const wasAlive = a.alive;
+          this.damageAlly(a, dmg);
+          friendlyHit = true;
+          friendlyDamage += dmg;
+          if (wasAlive && !a.alive) friendlyDestroyed = true;
+        }
       }
     }
 
-    return { hits, killed, friendlyHit, ricochet };
+    return { hits, killed, friendlyHit, friendlyDamage, friendlyDestroyed, ricochet };
   }
 
   update(dt, callbacks = {}) {

@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg" />
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="./dist/style.min.css?v=d483575b" />
+  <link rel="stylesheet" href="./dist/style.min.css?v=3c5bbe00" />
 </head>
 <body>
   <!-- Rendu 3D WebGL (Three.js + Shader FLIR AGC) -->
@@ -47,13 +47,13 @@
       </div>
 
       <div class="hud-quick-actions">
-        <button id="hud-day-btn" class="hud-mini-btn day-active" type="button">MODE: JOUR [V]</button>
-        <button id="hud-flir-btn" class="hud-mini-btn" type="button">PASSER FLIR [T]</button>
-        <button id="hud-zoom-btn" class="hud-mini-btn" type="button">ZOOM 1X [E]</button>
-        <button id="hud-track-btn" class="hud-mini-btn" type="button">TRACK [C]</button>
-        <button id="hud-radar-btn" class="hud-mini-btn" type="button">RADAR [TAB]</button>
-        <button id="hud-mute-btn" class="hud-mini-btn" type="button">AUDIO ON [M]</button>
-        <button id="hud-pause-btn" class="hud-mini-btn" type="button">PAUSE [ESC]</button>
+        <button id="hud-day-btn" class="hud-mini-btn day-active" type="button">MODE: JOUR<span class="kbd-hint"> [V]</span></button>
+        <button id="hud-flir-btn" class="hud-mini-btn" type="button">FLIR<span class="kbd-hint"> [T]</span></button>
+        <button id="hud-zoom-btn" class="hud-mini-btn" type="button">ZOOM 1X<span class="kbd-hint"> [E]</span></button>
+        <button id="hud-track-btn" class="hud-mini-btn" type="button">TRACK<span class="kbd-hint"> [C]</span></button>
+        <button id="hud-radar-btn" class="hud-mini-btn" type="button">RADAR<span class="kbd-hint"> [TAB]</span></button>
+        <button id="hud-mute-btn" class="hud-mini-btn" type="button">AUDIO<span class="kbd-hint"> [M]</span></button>
+        <button id="hud-pause-btn" class="hud-mini-btn" type="button">PAUSE<span class="kbd-hint"> [ESC]</span></button>
       </div>
     </div>
 
@@ -126,17 +126,31 @@
         </div>
         <div class="weapon-meta">
           <span id="weapon-status-25mm">CHALEUR 0%</span>
-          <span id="weapon-vol-25mm">VOL 0.5s</span>
+          <span id="weapon-vol-25mm">SÛR ALLIÉS</span>
         </div>
         <div class="weapon-meter">
           <div id="weapon-bar-25mm" class="weapon-meter-fill is-empty"></div>
         </div>
       </button>
 
+      <button id="weapon-btn-30mm" class="weapon-card" type="button">
+        <div class="weapon-card-top">
+          <span class="weapon-title">30 MM BUSHMASTER</span>
+          <span class="weapon-key">2</span>
+        </div>
+        <div class="weapon-meta">
+          <span id="weapon-status-30mm">OBUS 24/24</span>
+          <span id="weapon-vol-30mm">APHEI</span>
+        </div>
+        <div class="weapon-meter">
+          <div id="weapon-bar-30mm" class="weapon-meter-fill"></div>
+        </div>
+      </button>
+
       <button id="weapon-btn-40mm" class="weapon-card" type="button">
         <div class="weapon-card-top">
           <span class="weapon-title">40 MM BOFORS</span>
-          <span class="weapon-key">2</span>
+          <span class="weapon-key">3</span>
         </div>
         <div class="weapon-meta">
           <span id="weapon-status-40mm">OBUS 5/5</span>
@@ -150,7 +164,7 @@
       <button id="weapon-btn-105mm" class="weapon-card" type="button">
         <div class="weapon-card-top">
           <span class="weapon-title">105 MM OBUSIER</span>
-          <span class="weapon-key">3</span>
+          <span class="weapon-key">4</span>
         </div>
         <div class="weapon-meta">
           <span id="weapon-status-105mm">PRÊT [1/1]</span>
@@ -158,6 +172,20 @@
         </div>
         <div class="weapon-meter">
           <div id="weapon-bar-105mm" class="weapon-meter-fill"></div>
+        </div>
+      </button>
+
+      <button id="weapon-btn-gbu39" class="weapon-card weapon-gbu-card" type="button">
+        <div class="weapon-card-top">
+          <span class="weapon-title">GBU-39 SDB</span>
+          <span class="weapon-key">5</span>
+        </div>
+        <div class="weapon-meta">
+          <span id="weapon-status-gbu39">PRÊT [1/1]</span>
+          <span id="weapon-vol-gbu39">BOMBE 46m</span>
+        </div>
+        <div class="weapon-meter">
+          <div id="weapon-bar-gbu39" class="weapon-meter-fill"></div>
         </div>
       </button>
 
@@ -275,7 +303,7 @@
 
     <!-- Barre inférieure flottante : aperçu en direct des 5 biomes + capteur Jour/FLIR -->
     <footer class="title-bottombar">
-      <div class="title-build-tag">BUILD v3.2.0 · d483575b</div>
+      <div class="title-build-tag">BUILD v3.3.0 · 3c5bbe00</div>
 
       <div class="title-live-dock">
         <div class="dock-group" role="radiogroup" aria-label="Aperçu des 5 biomes du Sénégal">
@@ -565,6 +593,6 @@
     </div>
   </section>
 
-  <script type="module" src="./dist/app.min.js?v=d483575b"></script>
+  <script type="module" src="./dist/app.min.js?v=3c5bbe00"></script>
 </body>
 </html>

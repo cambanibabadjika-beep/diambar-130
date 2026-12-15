@@ -703,6 +703,11 @@ class AppController {
         setTimeout(() => this.audio.playWeaponFire('25mm', 0.3), i * 68);
         setTimeout(() => this.audio.playImpact('25mm', { pan: (Math.random() - 0.5) * 0.3, zoomFactor: 2 }), 300 + i * 68);
       }
+    } else if (audioId === '30mm') {
+      for (let i = 0; i < 4; i++) {
+        setTimeout(() => this.audio.playWeaponFire('30mm', 0.48), i * 240);
+        setTimeout(() => this.audio.playImpact('30mm', { pan: (i - 1.5) * 0.14, zoomFactor: 2 }), 480 + i * 240);
+      }
     } else if (audioId === '40mm') {
       for (let i = 0; i < 2; i++) {
         setTimeout(() => this.audio.playWeaponFire('40mm', 0.7), i * 500);
@@ -711,6 +716,9 @@ class AppController {
     } else if (audioId === '105mm') {
       this.audio.playWeaponFire('105mm', 1.2);
       setTimeout(() => this.audio.playImpact('105mm', { pan: 0, zoomFactor: 2 }), 1200);
+    } else if (audioId === 'gbu39') {
+      this.audio.playWeaponFire('gbu39', 1.6);
+      setTimeout(() => this.audio.playImpact('gbu39', { pan: 0, zoomFactor: 2 }), 1600);
     } else if (audioId === 'laser') {
       this.audio.playLaserMissileLaunch();
       setTimeout(() => this.audio.playImpact('laser', { pan: 0, zoomFactor: 2 }), 1300);
@@ -728,8 +736,10 @@ class AppController {
     this.syncArmoryTabUI();
 
     const s25 = getUpgradedWeaponStats('25mm', p.upgrades);
+    const s30 = getUpgradedWeaponStats('30mm', p.upgrades);
     const s40 = getUpgradedWeaponStats('40mm', p.upgrades);
     const s105 = getUpgradedWeaponStats('105mm', p.upgrades);
+    const sgbu = getUpgradedWeaponStats('gbu39', p.upgrades);
     const sys = getSystemStats(p.upgrades);
 
     // 1. Fiches explicatives complètes de chaque arme avec barres statistiques en direct
@@ -738,8 +748,14 @@ class AppController {
         '25mm': [
           { label: 'DÉGÂTS / OBUS', val: `${s25.damage.toFixed(0)}`, pct: Math.min(100, (s25.damage / 45) * 100) },
           { label: 'CADENCE DE TIR', val: `${s25.fireRate.toFixed(1)} coups/s`, pct: Math.min(100, (s25.fireRate / 18) * 100) },
-          { label: 'TEMPS DE VOL (3,2 KM)', val: `${s25.flightTime.toFixed(1)} s`, pct: Math.min(100, (1 - (s25.flightTime - 1.5) / 4.5) * 100) },
+          { label: 'TIR AMI', val: '0 % (SÛR ALLIÉS)', pct: 100 },
           { label: 'PÉNÉTRATION', val: `${Math.round(s25.armorPen * 100)}%`, pct: Math.round(s25.armorPen * 100) },
+        ],
+        '30mm': [
+          { label: 'DÉGÂTS APHEI', val: `${s30.damage.toFixed(0)}`, pct: Math.min(100, (s30.damage / 120) * 100) },
+          { label: 'CADENCE / BANDE', val: `${s30.fireRate.toFixed(1)}/s · ${s30.magazineSize} obus`, pct: Math.min(100, (s30.magazineSize / 48) * 100) },
+          { label: 'RAYON ÉCLATS', val: `${s30.splashRadius.toFixed(1)} m (Tir ami actif)`, pct: Math.min(100, (s30.splashRadius / 15) * 100) },
+          { label: 'PÉNÉTRATION', val: `${Math.round(s30.armorPen * 100)}%`, pct: Math.round(s30.armorPen * 100) },
         ],
         '40mm': [
           { label: 'DÉGÂTS / OBUS', val: `${s40.damage.toFixed(0)}`, pct: Math.min(100, (s40.damage / 150) * 100) },
@@ -752,6 +768,12 @@ class AppController {
           { label: 'ONDE DE CHOC', val: `${s105.splashRadius.toFixed(0)} m`, pct: Math.min(100, (s105.splashRadius / 46) * 100) },
           { label: 'VOL / RECHARGE', val: `${s105.flightTime.toFixed(1)} s · ${s105.reloadTime.toFixed(1)} s`, pct: Math.min(100, (1 - (s105.reloadTime - 1.8) / 3.0) * 100) },
           { label: 'PÉNÉTRATION', val: `100% (Anti-Char)`, pct: 100 },
+        ],
+        gbu39: [
+          { label: 'DÉGÂTS CLUSTER', val: `${sgbu.damage.toFixed(0)} + 4 sous-mun.`, pct: 100 },
+          { label: 'RAYON DE FRAPPE', val: `${sgbu.splashRadius.toFixed(0)} m (Géant)`, pct: 100 },
+          { label: 'RECHARGEMENT', val: `${sgbu.reloadTime.toFixed(1)} s`, pct: Math.min(100, (1 - (sgbu.reloadTime - 4.0) / 6.0) * 100) },
+          { label: 'PÉNÉTRATION', val: `100% (Thermobarique)`, pct: 100 },
         ],
         laser: [
           { label: 'DÉGÂTS DIRECTS', val: '920 (Charge tandem)', pct: 100 },
@@ -817,8 +839,13 @@ class AppController {
     const groups = [
       {
         id: '25mm',
-        title: 'GAU-12 · 25 MM GATLING',
+        title: 'GAU-12 · 25 MM GATLING (SANS TIR AMI)',
         summary: `Dégâts ${s25.damage.toFixed(0)} · Cadence ${s25.fireRate.toFixed(1)}/s · Refroid. ${s25.coolRate.toFixed(0)}/s`,
+      },
+      {
+        id: '30mm',
+        title: 'GAU-23/A · 30 MM BUSHMASTER II',
+        summary: `Dégâts ${s30.damage.toFixed(0)} · Bande ${s30.magazineSize} · Splash ${s30.splashRadius.toFixed(1)}m · Rech. ${s30.reloadTime.toFixed(1)}s`,
       },
       {
         id: '40mm',
@@ -829,6 +856,11 @@ class AppController {
         id: '105mm',
         title: 'M102 · OBUSIER 105 MM',
         summary: `Dégâts ${s105.damage.toFixed(0)} · Splash ${s105.splashRadius.toFixed(0)}m · Vol ${s105.flightTime.toFixed(1)}s · Rech. ${s105.reloadTime.toFixed(1)}s`,
+      },
+      {
+        id: 'gbu39',
+        title: 'GBU-39 SDB · BOMBE PLANANTE CLUSTER',
+        summary: `Dégâts ${sgbu.damage.toFixed(0)} + 4 sous-mun. · Rayon ${sgbu.splashRadius.toFixed(0)}m · Rech. ${sgbu.reloadTime.toFixed(1)}s`,
       },
       {
         id: 'systems',
