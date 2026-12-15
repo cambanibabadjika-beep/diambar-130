@@ -39,9 +39,18 @@ const FLIR_FRAGMENT_SHADER = `
     return dot(c, vec3(0.299, 0.587, 0.114));
   }
 
+  // Tone mapping cinématographique ACES Filmic (évite l'écrêtage blanc des explosions & reflets solaires)
+  vec3 acesFilm(vec3 x) {
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  }
+
   // Le rendu scène est écrit dans une render target linéaire, puis ce quad écrit
-  // directement dans le canvas sRGB. Sans cette conversion, tout le mode jour
-  // sortait deux fois trop sombre (ou délavé quand on compensait à l'éclairage).
+  // directement dans le canvas sRGB.
   vec3 linearToSRGB(vec3 c) {
     c = clamp(c, 0.0, 1.0);
     return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
@@ -74,26 +83,37 @@ const FLIR_FRAGMENT_SHADER = `
     vec3 colE = texture2D(tDiffuse, uv + vec2(texel.x * 1.15 * blurStep, 0.0)).rgb;
     vec3 colW = texture2D(tDiffuse, uv - vec2(texel.x * 1.15 * blurStep, 0.0)).rgb;
 
-    // ================= MODE EFFET JOUR (OPTIQUE COULEUR EO) =================
+    // ================= MODE EFFET JOUR (OPTIQUE COULEUR EO PHOTORÉALISTE ACES) =================
     if (uDayMode > 0.5) {
-      vec3 sharpRgb = clamp(colC * 1.38 - (colN + colS + colE + colW) * 0.095, 0.0, 1.4);
+      // Micro-aberration chromatique d'objectif téléobjectif MX-20 en bord d'écran
+      vec2 caOff = centered * (0.0022 * r2);
+      vec3 caCol = vec3(
+        texture2D(tDiffuse, clamp(uv + caOff, 0.0, 1.0)).r,
+        colC.g,
+        texture2D(tDiffuse, clamp(uv - caOff, 0.0, 1.0)).b
+      );
+      vec3 sharpRgb = clamp(caCol * 1.42 - (colN + colS + colE + colW) * 0.105, 0.0, 2.2);
       vec3 blurRgb = (colC + colN + colS + colE + colW) * 0.2;
       vec3 dayCol = mix(sharpRgb, blurRgb, clamp(uZoomPulse * 0.8, 0.0, 0.8));
 
-      // Léger étalonnage cinématique soleil Sahel (tons chauds lumineux + contraste naturel)
-      dayCol = pow(max(dayCol, vec3(0.0)), vec3(0.95));
-      dayCol *= vec3(1.04, 1.01, 0.96);
-
-      // Flash chaud d'explosion et de bouche bâbord
+      // Flash chaud d'explosion et de bouche bâbord (traité en HDR avant tone-mapping ACES)
       float muzzleGlow = uMuzzleFlash * smoothstep(0.55, 0.0, uv.x) * smoothstep(0.1, 0.95, 1.0 - uv.y * 0.55);
-      dayCol += vec3(1.0, 0.72, 0.35) * (muzzleGlow * 0.42 + uFlash * 0.38);
+      dayCol += vec3(1.15, 0.78, 0.34) * (muzzleGlow * 0.55 + uFlash * 0.52);
+
+      // Perspective atmosphérique légère (brume chaude d'altitude sur l'horizon supérieur)
+      float horizonHaze = smoothstep(0.58, 1.0, uv.y) * 0.09;
+      dayCol = mix(dayCol, vec3(0.76, 0.83, 0.88), horizonHaze);
+
+      // Étalonnage photoréaliste ACES Filmic + chaleur solaire Sahel
+      dayCol = acesFilm(dayCol * 1.18);
+      dayCol *= vec3(1.03, 1.01, 0.97);
 
       // Léger grain capteur HD & vignettage d'objectif téléobjectif
-      float grain = (hash12(floor(gl_FragCoord.xy) + fract(uTime * 18.0) * 90.0) - 0.5) * (0.012 + (uZoomFactor - 1.0) * 0.004);
+      float grain = (hash12(floor(gl_FragCoord.xy) + fract(uTime * 18.0) * 90.0) - 0.5) * (0.011 + (uZoomFactor - 1.0) * 0.004);
       dayCol += grain;
 
-      float vig = smoothstep(1.05, 0.32, length(centered * vec2(1.12, 1.02)));
-      dayCol *= 0.89 + 0.11 * vig;
+      float vig = smoothstep(1.08, 0.30, length(centered * vec2(1.12, 1.02)));
+      dayCol *= 0.88 + 0.12 * vig;
 
       if (uSwitchPulse > 0.01 || uDamageGlitch > 0.01) {
         float pulse = max(uSwitchPulse, uDamageGlitch);
@@ -193,6 +213,7 @@ export class FlirRenderer {
     this.zoomPulse = 0;
     this.damageGlitch = 0;
     this.maxPixelRatio = 1.35;
+    this.dynamicScale = 1.0;
     this.elapsed = 0;
 
     this.renderer = new THREE.WebGLRenderer({
@@ -312,10 +333,21 @@ export class FlirRenderer {
     this.resize(window.innerWidth, window.innerHeight);
   }
 
+  /**
+   * Résolution Dynamique (DRS) : ajuste la render target WebGL à chaud sans coupure visuelle
+   */
+  setDynamicScale(scale = 1.0) {
+    const clamped = Math.max(0.58, Math.min(1.0, Number(scale) || 1.0));
+    if (Math.abs(clamped - this.dynamicScale) < 0.02) return;
+    this.dynamicScale = clamped;
+    this.resize(window.innerWidth, window.innerHeight);
+  }
+
   resize(width, height) {
     const w = Math.max(1, width);
     const h = Math.max(1, height);
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio);
+    const effectiveRatio = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio) * this.dynamicScale;
+    this.pixelRatio = Math.max(0.55, effectiveRatio);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
 

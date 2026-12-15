@@ -1,0 +1,14 @@
+[package]
+name = "diambar_ballistics_core"
+version = "3.0.0"
+edition = "2021"
+description = "DIAMBAR-130 — Noyau WebAssembly haute précision (balistique 120 Hz, LOS, onde de choc, acoustique)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

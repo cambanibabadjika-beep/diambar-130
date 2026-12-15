@@ -17,6 +17,7 @@ import { readFile, writeFile, mkdir, stat, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { emitBallisticsWasm } from './wasm/build-wasm.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const isWatch = process.argv.includes('--watch');
@@ -46,10 +47,16 @@ async function walk(dir, acc = []) {
 }
 
 async function sourceFingerprint() {
-  const files = [
-    ...(await walk(path.join(root, 'js'))),
-    ...(await walk(path.join(root, 'css'))),
-  ].sort();
+  const dirs = ['js', 'css', path.join('src', 'ts'), 'wasm'];
+  const files = [];
+  for (const d of dirs) {
+    try {
+      files.push(...(await walk(path.join(root, d))));
+    } catch {
+      // Dossier optionnel
+    }
+  }
+  files.sort();
   const h = createHash('sha256');
   for (const f of files) {
     h.update(path.relative(root, f).replace(/\\/g, '/'));
@@ -77,6 +84,14 @@ const jsOptions = {
   target: ['es2020'],
   sourcemap: true,
   define: { __BUILD_ID__: JSON.stringify(buildId) },
+};
+
+const workerOptions = {
+  ...common,
+  entryPoints: ['src/ts/physicsWorker.ts'],
+  outfile: 'dist/physics.worker.min.js',
+  format: 'esm',
+  target: ['es2020'],
 };
 
 const cssOptions = {
@@ -151,9 +166,13 @@ if (isWatch) {
   await Promise.all([ctxJs.watch(), ctxCss.watch()]);
   console.log('Build en veille — Ctrl+C pour arrêter.');
 } else {
+  const wasmRes = await emitBallisticsWasm(path.join(paths.dist, 'ballistics_core.wasm'));
   await build(cssOptions);
+  await build(workerOptions);
   await build(jsOptions);
   await stamp();
+  console.log(`  dist/physics.worker.min.js  ${((await sizeOf(path.join(paths.dist, 'physics.worker.min.js'))) / 1024).toFixed(1)} Ko`);
+  console.log(`  dist/ballistics_core.wasm   ${wasmRes.byteLength} octets (WebAssembly 1.0 validé)`);
 
   if (jsBefore > 0) {
     console.log(`  avant / après       ${(jsBefore / 1024).toFixed(0)} Ko -> ${((await sizeOf(paths.js)) / 1024).toFixed(0)} Ko`);

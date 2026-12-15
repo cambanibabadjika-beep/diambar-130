@@ -271,6 +271,7 @@ export class TacticalHUD {
       activeBoss = null,
       trackedTarget = null,
       spottedTarget = null,
+      engineTelemetry = null,
       showLead = true,
       leadTrackRadius = 34,
       score,
@@ -480,7 +481,7 @@ export class TacticalHUD {
     this.drawCompassTape(ctx, telemetry.heading, ink, inkDim);
 
     if (!isCompact) {
-      this.drawTelemetryPanel(ctx, telemetry, flirMode, fps, ink, inkDim, inkAlert);
+      this.drawTelemetryPanel(ctx, telemetry, flirMode, fps, ink, inkDim, inkAlert, engineTelemetry);
       this.drawOrbitMiniDiagram(ctx, telemetry, ink, inkDim);
       this.drawSensorFooter(ctx, telemetry, ink, inkDim, inkAlert);
     }
@@ -612,7 +613,7 @@ export class TacticalHUD {
     ctx.fill();
   }
 
-  drawTelemetryPanel(ctx, t, flirMode, fps, ink, inkDim, inkAlert) {
+  drawTelemetryPanel(ctx, t, flirMode, fps, ink, inkDim, inkAlert, engineTelemetry = null) {
     const x = this.width - 28;
     const yBase = 104;
     ctx.save();
@@ -620,7 +621,7 @@ export class TacticalHUD {
     ctx.font = '600 11px "Consolas", monospace';
 
     const lines = [
-      `CAPTEUR  ${flirMode === 'DAY' ? 'EO JOUR HD' : flirMode === 'BHOT' ? 'FLIR BHOT' : 'FLIR WHOT'}`,
+      `CAPTEUR  ${flirMode === 'DAY' ? 'EO JOUR ACES' : flirMode === 'BHOT' ? 'FLIR BHOT' : 'FLIR WHOT'}`,
       `ZOOM     ${t.zoom.label}`,
       `ALT      ${t.altitudeFt.toLocaleString('fr-FR')} FT`,
       `ORBITE   ${String(t.orbitDeg).padStart(3, '0')}°`,
@@ -630,6 +631,12 @@ export class TacticalHUD {
       `SOL      ${t.groundRangeM.toLocaleString('fr-FR')} M`,
       `FREQ     ${fps} FPS`,
     ];
+    if (engineTelemetry) {
+      const wasmTag = engineTelemetry.wasmActive ? `WASM/${engineTelemetry.transport}` : engineTelemetry.transport;
+      const drsPct = Math.round((engineTelemetry.drsScale || 1) * 100);
+      const padTag = engineTelemetry.gamepadConnected ? ' · PAD' : '';
+      lines.push(`MOTEUR   ${engineTelemetry.simHz}HZ · ${wasmTag} · DRS ${drsPct}%${padTag}`);
+    }
 
     lines.forEach((line, idx) => {
       ctx.fillStyle = idx < 2 ? ink : inkDim;

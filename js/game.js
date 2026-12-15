@@ -7,6 +7,7 @@ import { OrbitalCamera } from './camera.js';
 import { TacticalWorld } from './world.js';
 import { EntityManager } from './entities.js';
 import { WeaponSystem } from './weapons.js';
+import { EngineOrchestrator } from '../src/ts/adapters.ts';
 
 const RADIO_KILL_CALLOUTS = [
   'Impact direct ! Cible neutralisée.',
@@ -47,10 +48,21 @@ export class GunshipGame {
       this.entities
     );
 
-    // Callbacks Shadow Company AC-130 : recul visuel réticule + annonces courtes équipage 105 mm
+    // Orchestrateur TypeScript Strict v3.0 : pas fixe 120 Hz + DRS + Gamepad API + WebWorker/WASM Data Bridge
+    const isMobileHost = Boolean(this.storage?.isNativeApp || this.controls?.isTouchDevice);
+    this.engine = new EngineOrchestrator(this.entities, this.world, isMobileHost);
+    this._gamepadFiring = false;
+    this._gamepadConnected = false;
+
+    // Callbacks Shadow Company AC-130 : recul visuel réticule + haptique manette + annonces équipage 105 mm
     this._crew105Cooldown = 0;
     this.weapons.onWeaponFired = (weaponId) => {
       this.hud.triggerWeaponKick?.(weaponId);
+      if (this._gamepadConnected) {
+        if (weaponId === '105mm') this.engine.gamepad.rumble(220, 0.75, 1.0);
+        else if (weaponId === '40mm') this.engine.gamepad.rumble(110, 0.4, 0.65);
+        else this.engine.gamepad.rumble(35, 0.16, 0.22);
+      }
       if (weaponId === '105mm' && this._crew105Cooldown <= 0 && !this.spottedTarget) {
         this._crew105Cooldown = 14;
         const lines = ['Obus 105 parti !', 'Tir 105 en vol, attention à l\'impact !'];
@@ -132,6 +144,7 @@ export class GunshipGame {
     this.audio.applySettings(settings);
     this.flir.setPalette(settings.flirPalette || 'classic');
     this.flir.setQuality(settings.quality || 'high');
+    this.engine?.setQualityTier(settings.quality || 'high');
     this.world.setShadowQuality?.(settings.quality || 'high');
     if (settings.visualMode) {
       this.setVisualMode(settings.visualMode, false);
@@ -239,6 +252,7 @@ export class GunshipGame {
     this.radioCooldown = 0;
     this.rwrBeepTimer = 0;
     this.chopperTouchdownAnnounced = false;
+    this.engine?.scheduler.reset();
 
     this.world.build(this.mission.mapLayout || 'fob');
     this.entities.clear();
@@ -476,6 +490,10 @@ export class GunshipGame {
       const nearAlly = distAlly < 115 && e.type !== 'bunker';
 
       let s = meta.prio;
+      const wasmPred = this.engine?.physicsBridge.getPrediction(e.id);
+      if (wasmPred) {
+        s = Math.max(s, wasmPred.threatScore);
+      }
       if (isFresh && meta.prio >= 62) s += 26; // Nouveau blindé / SAM / Grad / Boss
       if (nearAlly) s += 32;                    // Menace imminente sur les alliés
       if (distAim > 70) s += 14;                // Hors du centre du viseur : la voix aide à le trouver !
@@ -806,6 +824,7 @@ export class GunshipGame {
   handleGunshipSamHit() {
     this.gunshipHp = Math.max(0, this.gunshipHp - 28);
     this.audio.playGunshipHit?.();
+    this.engine?.gamepad.rumble(320, 0.9, 1.0);
     this.flir.triggerDamageGlitch?.(1.0);
     this.orbitalCamera.addShake(3.2);
     this.orbitalCamera.addRecoilRoll?.(0.24);
@@ -954,179 +973,244 @@ export class GunshipGame {
 
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
-    const dt = Math.min(0.05, Math.max(0.001, rawDt));
-    this.fpsSmoothed = this.fpsSmoothed * 0.92 + (1 / dt) * 0.08;
+    const frameDt = Math.min(0.05, Math.max(0.001, rawDt));
+    this.fpsSmoothed = this.fpsSmoothed * 0.92 + (1 / frameDt) * 0.08;
+
+    // Résolution dynamique adaptative (DRS) : garantit 60 FPS PC / 30-60 FPS fluide mobile
+    const drsSample = this.engine.drs.sample(frameDt);
+    if (drsSample.changed) {
+      this.flir.setDynamicScale(drsSample.scale);
+    }
+
+    // Lecture Manette Gamepad API (Xbox / PlayStation / Bluetooth Android)
+    const pad = this.engine.gamepad.poll();
+    this._gamepadConnected = pad.connected;
+    if (pad.connected) {
+      if (pad.pause && (this.state === 'PLAYING' || this.state === 'PAUSED')) {
+        this.setPaused(this.state === 'PLAYING');
+      }
+    }
 
     if (this.state === 'ATTRACT') {
-      this.orbitalCamera.update(dt * 0.7);
-      const gim = this.orbitalCamera.desiredGimbal || this.orbitalCamera.gimbal;
+      this.orbitalCamera.update(frameDt * 0.7);
+      const gim = this.orbitalCamera.desiredGimbal || this.orbitalCamera.gimbalTarget;
       if (gim) this.world.updateShadowFocus?.(gim.x, gim.z);
-      this.world.update(dt);
-      this.flir.render(this.scene, this.orbitalCamera.camera, dt, 1);
+      this.world.update(frameDt);
+      this.flir.render(this.scene, this.orbitalCamera.camera, frameDt, 1);
       return;
     }
 
     if (this.state === 'PAUSED' || this.state === 'ENDED') {
-      this.flir.render(this.scene, this.orbitalCamera.camera, dt * 0.15, this.orbitalCamera.getZoomConfig().factor);
+      this.flir.render(this.scene, this.orbitalCamera.camera, frameDt * 0.15, this.orbitalCamera.getZoomConfig().factor);
       return;
     }
 
-    this.elapsedMission += dt;
-    this.radioCooldown = Math.max(0, this.radioCooldown - dt);
-    this._crew105Cooldown = Math.max(0, (this._crew105Cooldown || 0) - dt);
-    this.rocketWarningCooldown = Math.max(0, this.rocketWarningCooldown - dt);
-    this.friendlyWarnCooldown = Math.max(0, this.friendlyWarnCooldown - dt);
-    this.ricochetWarnCooldown = Math.max(0, this.ricochetWarnCooldown - dt);
-    this.bunkerPromptCooldown = Math.max(0, (this.bunkerPromptCooldown || 0) - dt);
-
-    if (this.comboTimer > 0) {
-      this.comboTimer -= dt;
-      if (this.comboTimer <= 0) this.comboCount = 0;
+    // Actions ponctuelles Manette en combat
+    if (pad.connected) {
+      if (pad.weaponCycle !== 0) this.weapons.cycleWeapon(pad.weaponCycle);
+      if (pad.zoomCycle !== 0) this.cycleZoom(pad.zoomCycle);
+      if (pad.toggleFlir) this.toggleFlir();
+      if (pad.toggleDay) this.toggleDayMode();
+      if (pad.reload) this.weapons.manualReload();
+      if (pad.deployFlares) this.deployFlares();
+      if (pad.fireLaser) this.fireLaserMissile();
+      if (pad.toggleAutotrack) this.toggleAutotrack();
+      this._gamepadFiring = pad.firing;
+    } else {
+      this._gamepadFiring = false;
     }
 
-    // Autotrack FLIR : suit automatiquement la cible verrouillée tant qu'elle est vivante
-    if (this.trackedTarget) {
-      if (!this.trackedTarget.alive) {
-        this.trackedTarget = null;
+    // ==================== BOUCLE DE SIMULATION DÉTERMINISTE À 120 HZ (dt = 8,33 ms) ====================
+    let lastEntityStatus = { allConvoyArrived: false };
+    let samThreat = null;
+    this.engine.scheduler.advance(frameDt, (dt) => {
+      if (this.state !== 'PLAYING') return;
+
+      this.elapsedMission += dt;
+      this.radioCooldown = Math.max(0, this.radioCooldown - dt);
+      this._crew105Cooldown = Math.max(0, (this._crew105Cooldown || 0) - dt);
+      this.rocketWarningCooldown = Math.max(0, this.rocketWarningCooldown - dt);
+      this.friendlyWarnCooldown = Math.max(0, this.friendlyWarnCooldown - dt);
+      this.ricochetWarnCooldown = Math.max(0, this.ricochetWarnCooldown - dt);
+      this.bunkerPromptCooldown = Math.max(0, (this.bunkerPromptCooldown || 0) - dt);
+
+      if (this.comboTimer > 0) {
+        this.comboTimer -= dt;
+        if (this.comboTimer <= 0) this.comboCount = 0;
+      }
+
+      // Stick analogique Manette : déplacement fluide du gimbal + rotation d'orbite
+      if (pad.connected) {
+        if (Math.abs(pad.aimDx) > 0.001 || Math.abs(pad.aimDy) > 0.001) {
+          this.orbitalCamera.panScreenSpace(pad.aimDx * dt * 1.15, pad.aimDy * dt * 1.15, this.controls.sensitivity);
+        }
+        if (Math.abs(pad.orbitDelta) > 0.001) {
+          this.orbitalCamera.rotateOrbit(pad.orbitDelta * dt * 1.25);
+        }
+      }
+
+      // Autotrack FLIR : suit automatiquement la cible verrouillée tant qu'elle est vivante
+      if (this.trackedTarget) {
+        if (!this.trackedTarget.alive) {
+          this.trackedTarget = null;
+        } else {
+          this.orbitalCamera.focusOnWorldPoint(
+            new THREE.Vector3(this.trackedTarget.x, 0, this.trackedTarget.z)
+          );
+        }
+      }
+
+      // Contrôles & projection 3D
+      this.controls.update(dt, this.orbitalCamera);
+      const reticleNdc = this.controls.getReticleNdc();
+      this.orbitalCamera.screenToGround(reticleNdc.x, reticleNdc.y, this.aimGroundPoint);
+
+      if (this.mission.type === 'convoy') {
+        const center = this.entities.getPrimaryAllyPosition();
+        this.orbitalCamera.setOrbitCenter(center.x, center.z);
+      }
+
+      this.orbitalCamera.update(dt);
+      this.orbitalCamera.screenToGround(reticleNdc.x, reticleNdc.y, this.aimGroundPoint);
+
+      if (this.controls.firing || this._gamepadFiring) {
+        this.weapons.tryFire(this.aimGroundPoint, (res) => this.handleImpact(res));
+      }
+
+      // Spawns programmés sur le graphe routier réel
+      for (let i = this.pendingSpawns.length - 1; i >= 0; i--) {
+        const sp = this.pendingSpawns[i];
+        sp.delay -= dt;
+        if (sp.delay <= 0) {
+          const isVeh = sp.type !== 'infantry' && sp.type !== 'rpg' && sp.type !== 'bunker';
+          const plan = this.world.getApproachPlan(sp.side, isVeh);
+          this.entities.spawnEnemy(sp.type, plan.x, plan.z, sp.hpMult, plan.route);
+          this.pendingSpawns.splice(i, 1);
+        }
+      }
+
+      // Progression vagues (Campagne / Survie)
+      if (this.mode === 'campaign') {
+        const waves = this.mission.waves;
+        if (this.nextWaveIndex < waves.length) {
+          const nextW = waves[this.nextWaveIndex];
+          const fieldClear =
+            this.entities.enemies.filter((e) => e.type !== 'bunker').length === 0 &&
+            this.pendingSpawns.length === 0;
+          const minPhaseBreathing = this.elapsedMission - this.lastWaveStartTime >= 11;
+          if (this.elapsedMission >= nextW.delay || (this.nextWaveIndex > 0 && fieldClear && minPhaseBreathing)) {
+            this.wave = this.nextWaveIndex + 1;
+            this.lastWaveStartTime = this.elapsedMission;
+
+            if (this.mission.type === 'defense' && (this.wave === 4 || this.wave === 7)) {
+              this.entities.healAllies(0.10);
+              this.gunshipHp = Math.min(this.gunshipMaxHp, this.gunshipHp + 15);
+            }
+
+            const bannerTxt = nextW.tacticHint
+              ? `PHASE ${this.wave}/${waves.length} · ${nextW.tacticHint}`
+              : nextW.phase || `PHASE ${this.wave} / ${waves.length}`;
+            this.hud.flashBanner(bannerTxt);
+            this.queueWaveGroups(nextW.groups, 1.0, nextW);
+            this.nextWaveIndex++;
+
+            if (this.mission.type === 'extraction' && this.wave >= 4 && !this.entities.extractionChopper) {
+              this.entities.spawnExtractionChopper(0, 0);
+              this.emitRadio('Armée de l\'Air du Sénégal — VAUTOUR-2 en approche finale sur la LZ ! Couvrez l\'atterrissage !', 'confirm', true);
+            }
+          }
+        }
       } else {
-        this.orbitalCamera.focusOnWorldPoint(
-          new THREE.Vector3(this.trackedTarget.x, 0, this.trackedTarget.z)
-        );
-      }
-    }
-
-    // Contrôles & projection 3D
-    this.controls.update(dt, this.orbitalCamera);
-    const reticleNdc = this.controls.getReticleNdc();
-    this.orbitalCamera.screenToGround(reticleNdc.x, reticleNdc.y, this.aimGroundPoint);
-
-    if (this.mission.type === 'convoy') {
-      const center = this.entities.getPrimaryAllyPosition();
-      this.orbitalCamera.setOrbitCenter(center.x, center.z);
-    }
-
-    this.orbitalCamera.update(dt);
-    this.orbitalCamera.screenToGround(reticleNdc.x, reticleNdc.y, this.aimGroundPoint);
-
-    if (this.controls.firing) {
-      this.weapons.tryFire(this.aimGroundPoint, (res) => this.handleImpact(res));
-    }
-
-    // Spawns programmés sur le graphe routier réel (les véhicules et soldats arrivent par les routes & ponts !)
-    for (let i = this.pendingSpawns.length - 1; i >= 0; i--) {
-      const sp = this.pendingSpawns[i];
-      sp.delay -= dt;
-      if (sp.delay <= 0) {
-        const isVeh = sp.type !== 'infantry' && sp.type !== 'rpg' && sp.type !== 'bunker';
-        const plan = this.world.getApproachPlan(sp.side, isVeh);
-        this.entities.spawnEnemy(sp.type, plan.x, plan.z, sp.hpMult, plan.route);
-        this.pendingSpawns.splice(i, 1);
-      }
-    }
-
-    // Progression vagues (Campagne scénarisée Forces Armées Sénégalaises)
-    if (this.mode === 'campaign') {
-      const waves = this.mission.waves;
-      if (this.nextWaveIndex < waves.length) {
-        const nextW = waves[this.nextWaveIndex];
-        const fieldClear =
-          this.entities.enemies.filter((e) => e.type !== 'bunker').length === 0 &&
-          this.pendingSpawns.length === 0;
-        const minPhaseBreathing = this.elapsedMission - this.lastWaveStartTime >= 11;
-        if (this.elapsedMission >= nextW.delay || (this.nextWaveIndex > 0 && fieldClear && minPhaseBreathing)) {
-          this.wave = this.nextWaveIndex + 1;
-          this.lastWaveStartTime = this.elapsedMission;
-
-          // Renforts & réparations du Génie Militaire sénégalais sur les longues opérations de défense
-          if (this.mission.type === 'defense' && (this.wave === 4 || this.wave === 7)) {
-            this.entities.healAllies(0.10);
+        if (this.pendingSpawns.length === 0 && this.entities.enemies.length === 0) {
+          this.waveTimer -= dt;
+          if (this.waveTimer <= 0) {
+            this.entities.healAllies(0.12);
             this.gunshipHp = Math.min(this.gunshipMaxHp, this.gunshipHp + 15);
+            this.score += 400 + this.wave * 150;
+            this.creditsEarned += 75 + this.wave * 20;
+            this.emitRadio(`Vague ${this.wave} repoussée ! Réparations d'urgence effectuées.`, 'confirm');
+            this.scheduleSurvivalWave(this.wave + 1);
+            this.waveTimer = 4.0;
           }
-
-          const bannerTxt = nextW.tacticHint
-            ? `PHASE ${this.wave}/${waves.length} · ${nextW.tacticHint}`
-            : nextW.phase || `PHASE ${this.wave} / ${waves.length}`;
-          this.hud.flashBanner(bannerTxt);
-          this.queueWaveGroups(nextW.groups, 1.0, nextW);
-          this.nextWaveIndex++;
-
-          // Mission 3 (Extraction Casamance) : arrivée de l'hélicoptère Puma sénégalais à la phase 4 !
-          if (this.mission.type === 'extraction' && this.wave >= 4 && !this.entities.extractionChopper) {
-            this.entities.spawnExtractionChopper(0, 0);
-            this.emitRadio('Armée de l\'Air du Sénégal — VAUTOUR-2 en approche finale sur la LZ ! Couvrez l\'atterrissage !', 'confirm', true);
-          }
+        } else {
+          this.waveTimer = 3.2;
         }
       }
-    } else {
-      if (this.pendingSpawns.length === 0 && this.entities.enemies.length === 0) {
-        this.waveTimer -= dt;
-        if (this.waveTimer <= 0) {
-          this.entities.healAllies(0.12);
-          this.gunshipHp = Math.min(this.gunshipMaxHp, this.gunshipHp + 15);
-          this.score += 400 + this.wave * 150;
-          this.creditsEarned += 75 + this.wave * 20;
-          this.emitRadio(`Vague ${this.wave} repoussée ! Réparations d'urgence effectuées.`, 'confirm');
-          this.scheduleSurvivalWave(this.wave + 1);
-          this.waveTimer = 4.0;
+
+      // Alarme RWR périodique tant qu'un missile SAM est en vol
+      samThreat = this.entities.getIncomingSamThreat();
+      if (samThreat) {
+        this.rwrBeepTimer -= dt;
+        if (this.rwrBeepTimer <= 0) {
+          this.rwrBeepTimer = samThreat.remaining < 1.8 ? 0.45 : 0.95;
+          this.audio.playRwrLock?.();
         }
       } else {
-        this.waveTimer = 3.2;
+        this.rwrBeepTimer = 0;
       }
-    }
 
-    // Alarme RWR périodique tant qu'un missile SAM est en vol
-    const samThreat = this.entities.getIncomingSamThreat();
-    if (samThreat) {
-      this.rwrBeepTimer -= dt;
-      if (this.rwrBeepTimer <= 0) {
-        this.rwrBeepTimer = samThreat.remaining < 1.8 ? 0.45 : 0.95;
-        this.audio.playRwrLock?.();
-      }
-    } else {
-      this.rwrBeepTimer = 0;
-    }
-
-    // Mise à jour Monde, Entités & Armes
-    const gimbal = this.orbitalCamera.desiredGimbal || this.orbitalCamera.gimbal;
-    if (gimbal) this.world.updateShadowFocus?.(gimbal.x, gimbal.z);
-    this.world.update(dt);
-    const entityStatus = this.entities.update(dt, {
-      world: this.world,
-      aircraftPos: this.orbitalCamera.aircraftPos,
-      enemyDmgMult: this.difficulty.enemyDmgMult,
-      onSpawnSmoke: (x, y, z, s0, s1, heat, maxAge, vx, vy, vz) => {
-        this.weapons.spawnSmokePuff(x, y, z, s0, s1, heat, maxAge, vx, vy, vz);
-      },
-      onTroopsDeployed: () => {
-        this.emitRadio('Camion de transport arrivé ! Escouade d\'infanterie et RPG débarqués !', 'alert');
-      },
-      onSamLaunched: () => {
-        this.audio.playSamLaunch?.();
-        this.audio.playRwrLock?.();
-        this.emitRadio('ALERTE RWR ! Départ missile sol-air SAM sur l\'AC-130 ! Larguez les leurres [F] !', 'danger', true);
-      },
-      onGunshipHit: () => this.handleGunshipSamHit(),
-      onEnemyRocket: (enemy) => {
-        if (this.rocketWarningCooldown <= 0) {
-          this.rocketWarningCooldown = 6.5;
-          this.audio.playAlertBeep?.();
-          const lbl =
-            enemy.type === 'artillery'
-              ? 'Salve de roquettes Grad MLRS en approche !'
-              : enemy.type === 'tank'
-              ? 'Tir de char ennemi détecté !'
-              : 'Départ missile RPG détecté ! Neutralisez le tireur !';
-          this.emitRadio(lbl, 'alert');
-        }
-      },
-      onAllyDamaged: (pos, dmg, isHeavy) => {
-        if (isHeavy) {
-          this.weapons.spawnExplosion(pos.x, pos.z, '40mm', 6);
-        }
-      },
+      // Mise à jour Monde, Entités & Armes à 120 Hz déterministe
+      this.world.update(dt);
+      lastEntityStatus = this.entities.update(dt, {
+        world: this.world,
+        aircraftPos: this.orbitalCamera.aircraftPos,
+        enemyDmgMult: this.difficulty.enemyDmgMult,
+        onSpawnSmoke: (x, y, z, s0, s1, heat, maxAge, vx, vy, vz) => {
+          this.weapons.spawnSmokePuff(x, y, z, s0, s1, heat, maxAge, vx, vy, vz);
+        },
+        onTroopsDeployed: () => {
+          this.emitRadio('Camion de transport arrivé ! Escouade d\'infanterie et RPG débarqués !', 'alert');
+        },
+        onSamLaunched: () => {
+          this.audio.playSamLaunch?.();
+          this.audio.playRwrLock?.();
+          this.emitRadio('ALERTE RWR ! Départ missile sol-air SAM sur l\'AC-130 ! Larguez les leurres [F] !', 'danger', true);
+        },
+        onGunshipHit: () => this.handleGunshipSamHit(),
+        onEnemyRocket: (enemy) => {
+          if (this.rocketWarningCooldown <= 0) {
+            this.rocketWarningCooldown = 6.5;
+            this.audio.playAlertBeep?.();
+            const lbl =
+              enemy.type === 'artillery'
+                ? 'Salve de roquettes Grad MLRS en approche !'
+                : enemy.type === 'tank'
+                ? 'Tir de char ennemi détecté !'
+                : 'Départ missile RPG détecté ! Neutralisez le tireur !';
+            this.emitRadio(lbl, 'alert');
+          }
+        },
+        onAllyDamaged: (pos, dmg, isHeavy) => {
+          if (isHeavy) {
+            this.weapons.spawnExplosion(pos.x, pos.z, '40mm', 6);
+          }
+        },
+      });
+      this.weapons.update(dt, this.aimGroundPoint);
+      this.updateFcoSpotter(dt);
     });
-    this.weapons.update(dt, this.aimGroundPoint);
-    this.updateFcoSpotter(dt);
+
+    // Synchronisation asynchrone vers le Web Worker WebAssembly (balistique / LOS / scores de menace)
+    const activeW = this.weapons.getActiveState();
+    const allyPos = this.entities.getPrimaryAllyPosition();
+    const liveTof = activeW ? this.orbitalCamera.computeFlightTime(activeW.stats.muzzleVelocity, this.aimGroundPoint) : 0.8;
+    this.engine.physicsBridge.syncIfDue(
+      frameDt,
+      (buf) => this.engine.stateAdapter.packUnits(buf),
+      (buf) => this.engine.stateAdapter.packObstacles(buf),
+      {
+        allyX: allyPos.x,
+        allyZ: allyPos.z,
+        aimX: this.aimGroundPoint.x,
+        aimZ: this.aimGroundPoint.z,
+        tof: liveTof,
+        assist: this.weapons.aimAssistStrength,
+      }
+    );
+
+    // Focus ombres 1 fois par frame rendu
+    const gimbal = this.orbitalCamera.desiredGimbal || this.orbitalCamera.gimbalTarget;
+    if (gimbal) this.world.updateShadowFocus?.(gimbal.x, gimbal.z);
 
     // Annonce d'atterrissage de l'hélicoptère d'extraction sur la LZ (Mission 3)
     if (
@@ -1147,19 +1231,19 @@ export class GunshipGame {
       const bunkerStatus = this.bunkerTotal > 0 ? this.getBunkerStatus() : null;
       if (bunkerStatus) this.hud.setObjective(bunkerStatus.remaining);
 
-      if (this.mission.type === 'convoy' && entityStatus.allConvoyArrived) {
+      if (this.mission.type === 'convoy' && lastEntityStatus.allConvoyArrived) {
         this.finishSortie(true);
       } else if (this.mission.type !== 'convoy' && this.nextWaveIndex >= this.mission.waves.length) {
         this.evaluateMissionOutcome(bunkerStatus);
       }
     }
 
-    // Rendu 3D FLIR + HUD Tactique + Radar Cliquable
+    // Rendu 3D FLIR/EO ACES + HUD Tactique + Radar Cliquable (strictement isolé de la boucle 120 Hz)
     const zoomFactor = this.orbitalCamera.getZoomConfig().factor;
-    this.flir.render(this.scene, this.orbitalCamera.camera, dt, zoomFactor);
+    this.flir.render(this.scene, this.orbitalCamera.camera, frameDt, zoomFactor);
 
     this.hud.render({
-      dt,
+      dt: frameDt,
       flirMode: this.flir.mode,
       camera: this.orbitalCamera,
       telemetry: this.orbitalCamera.getTelemetry(this.aimGroundPoint),
@@ -1174,6 +1258,7 @@ export class GunshipGame {
       activeBoss: this.entities.getActiveBoss(),
       trackedTarget: this.trackedTarget,
       spottedTarget: this.spottedTarget,
+      engineTelemetry: this.engine.getHudTelemetry(this._gamepadConnected),
       showLead: this.difficulty.showLead,
       leadTrackRadius: this.sysStats.leadTrackRadius,
       score: this.score,

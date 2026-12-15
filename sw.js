@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spectre-130-58331029';
+const CACHE_NAME = 'spectre-130-36693370';
 
 // Pré-cache : uniquement ce qui est réellement demandé au runtime.
 // Les sources (js/*, css/*, assets/vendor/*) ne sont plus servies au joueur,
@@ -8,6 +8,8 @@ const CORE_ASSETS = [
   './index.html',
   './manifest.json',
   './dist/app.min.js',
+  './dist/physics.worker.min.js',
+  './dist/ballistics_core.wasm',
   './dist/style.min.css',
   './assets/icons/icon.svg',
   './assets/icons/icon-192.png',
