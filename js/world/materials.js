@@ -6,14 +6,21 @@ import * as THREE from '../../assets/vendor/three.module.js';
 export function makeThermalMaterial(heat, extra = {}) {
   const v = Math.max(0, Math.min(1, heat));
   const col = new THREE.Color(v, v, v);
-  const em = new THREE.Color(v * 0.30, v * 0.30, v * 0.30);
-  const mat = new THREE.MeshLambertMaterial({
+  const em = new THREE.Color(v * 0.34, v * 0.34, v * 0.34);
+  const { roughness = 0.78, metalness = 0.08, envMapIntensity = 0.95, ...rest } = extra;
+  const mat = new THREE.MeshStandardMaterial({
     color: col,
     emissive: em,
-    ...extra,
+    roughness,
+    metalness,
+    envMapIntensity,
+    ...rest,
   });
   mat.userData.flirColor = col.clone();
   mat.userData.flirEmissive = em.clone();
+  mat.userData.dayRoughness = roughness;
+  mat.userData.dayMetalness = metalness;
+  mat.userData.dayEnvIntensity = envMapIntensity;
   return mat;
 }
 

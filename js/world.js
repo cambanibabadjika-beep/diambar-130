@@ -59,6 +59,7 @@ export class TacticalWorld {
 
     this.visualMode = 'DAY'; // 'DAY' | 'WHOT' | 'BHOT'
     this.dayUniform = { value: 1.0 };
+    this.timeUniform = { value: 0.0 };
     this.cliffUniformA = { value: new THREE.Color(0x85462c) };
     this.cliffUniformB = { value: new THREE.Color(0xbd7c50) };
     this.skyHorizUniform = { value: new THREE.Color(0xd8c3a5) };
@@ -217,55 +218,55 @@ export class TacticalWorld {
       this.dayMetalTexture, this.dayRiverTexture, this.dayOceanTexture, this.dayDamFoamTexture,
     ]);
 
-    // Matériaux partagés à double style Jour / FLIR (réduisent drastiquement les allocations GPU)
+    // Matériaux partagés PBR (bumpMap + roughness + metalness) à double style Jour / FLIR
     this.matWallOchre = tagDayStyle(
-      makeThermalMaterial(0.52, { map: this.wallTexture }),
-      0xf2e4ce, 0x16120c, this.wallTexture, this.dayWallOchre
+      makeThermalMaterial(0.52, { map: this.wallTexture, bumpMap: this.wallTexture, bumpScale: 0.30, roughness: 0.74, metalness: 0.06 }),
+      0xf2e4ce, 0x0c0a07, this.wallTexture, this.dayWallOchre
     );
     this.matWallDakar = tagDayStyle(
-      makeThermalMaterial(0.54, { map: this.wallTexture }),
-      0xf4f4f0, 0x141618, this.wallTexture, this.dayWallDakar
+      makeThermalMaterial(0.54, { map: this.wallTexture, bumpMap: this.wallTexture, bumpScale: 0.26, roughness: 0.38, metalness: 0.28 }),
+      0xf4f4f0, 0x0a0d10, this.wallTexture, this.dayWallDakar
     );
     this.matWallTerracotta = tagDayStyle(
-      makeThermalMaterial(0.50, { map: this.wallTexture }),
-      0xe6c3a0, 0x18100a, this.wallTexture, this.dayWallTerracotta
+      makeThermalMaterial(0.50, { map: this.wallTexture, bumpMap: this.wallTexture, bumpScale: 0.32, roughness: 0.76, metalness: 0.05 }),
+      0xe6c3a0, 0x0e0805, this.wallTexture, this.dayWallTerracotta
     );
     this.matBuildingWall = this.matWallOchre;
 
     this.matRoofTerrace = tagDayStyle(
-      makeThermalMaterial(0.54, { map: this.roofTexture }),
-      0xdfcfb9, 0x120f0b, this.roofTexture, this.dayRoofTerrace
+      makeThermalMaterial(0.54, { map: this.roofTexture, bumpMap: this.roofTexture, bumpScale: 0.24, roughness: 0.78, metalness: 0.06 }),
+      0xdfcfb9, 0x0a0806, this.roofTexture, this.dayRoofTerrace
     );
     this.matRoofTile = tagDayStyle(
-      makeThermalMaterial(0.50, { map: this.roofTexture }),
-      0xd87c54, 0x160a06, this.roofTexture, this.dayRoofTile
+      makeThermalMaterial(0.50, { map: this.roofTexture, bumpMap: this.roofTexture, bumpScale: 0.34, roughness: 0.66, metalness: 0.08 }),
+      0xd87c54, 0x0c0503, this.roofTexture, this.dayRoofTile
     );
     this.matBuildingRoof = this.matRoofTerrace;
 
-    this.matParapetOchre = tagDayStyle(makeThermalMaterial(0.32), 0xc5aa86, 0x0a0806);
-    this.matParapetDakar = tagDayStyle(makeThermalMaterial(0.34), 0xdadcd8, 0x0a0b0c);
-    this.matParapetTerracotta = tagDayStyle(makeThermalMaterial(0.32), 0xbf916e, 0x0c0705);
-    this.matRoofGear = tagDayStyle(makeThermalMaterial(0.62), 0xb8c2c8, 0x080a0c);
+    this.matParapetOchre = tagDayStyle(makeThermalMaterial(0.32, { roughness: 0.80, metalness: 0.04 }), 0xc5aa86, 0x060504);
+    this.matParapetDakar = tagDayStyle(makeThermalMaterial(0.34, { roughness: 0.58, metalness: 0.12 }), 0xdadcd8, 0x060708);
+    this.matParapetTerracotta = tagDayStyle(makeThermalMaterial(0.32, { roughness: 0.80, metalness: 0.04 }), 0xbf916e, 0x080403);
+    this.matRoofGear = tagDayStyle(makeThermalMaterial(0.62, { roughness: 0.34, metalness: 0.68 }), 0xb8c2c8, 0x040608);
 
     this.matMetalCorrugated = tagDayStyle(
-      makeThermalMaterial(0.56, { map: this.metalTexture }),
-      0xc7d0d6, 0x101417, this.metalTexture, this.dayMetalTexture
+      makeThermalMaterial(0.56, { map: this.metalTexture, bumpMap: this.metalTexture, bumpScale: 0.40, roughness: 0.32, metalness: 0.66 }),
+      0xc7d0d6, 0x080a0c, this.metalTexture, this.dayMetalTexture
     );
     this.matMetalDark = tagDayStyle(
-      makeThermalMaterial(0.42, { map: this.metalTexture }),
-      0x6b7768, 0x0a0d0a, this.metalTexture, this.dayMetalTexture
+      makeThermalMaterial(0.42, { map: this.metalTexture, bumpMap: this.metalTexture, bumpScale: 0.36, roughness: 0.36, metalness: 0.60 }),
+      0x6b7768, 0x050705, this.metalTexture, this.dayMetalTexture
     );
     this.matConcrete = tagDayStyle(
-      makeThermalMaterial(0.44, { map: this.concreteTexture }),
-      0xd5cec0, 0x12100d, this.concreteTexture, this.dayConcreteTexture
+      makeThermalMaterial(0.44, { map: this.concreteTexture, bumpMap: this.concreteTexture, bumpScale: 0.24, roughness: 0.78, metalness: 0.04 }),
+      0xd5cec0, 0x080706, this.concreteTexture, this.dayConcreteTexture
     );
     this.matRunway = tagDayStyle(
-      makeThermalMaterial(0.52, { map: this.runwayTexture }),
-      0xdad6ce, 0x101010, this.runwayTexture, this.dayRunwayTexture
+      makeThermalMaterial(0.52, { map: this.runwayTexture, bumpMap: this.runwayTexture, bumpScale: 0.16, roughness: 0.62, metalness: 0.08 }),
+      0xdad6ce, 0x070707, this.runwayTexture, this.dayRunwayTexture
     );
     this.matAsphalt = tagDayStyle(
-      makeThermalMaterial(0.50, { map: this.asphaltTexture }),
-      0xced2d6, 0x0b0c0e, this.asphaltTexture, this.dayAsphaltTexture
+      makeThermalMaterial(0.50, { map: this.asphaltTexture, bumpMap: this.asphaltTexture, bumpScale: 0.18, roughness: 0.54, metalness: 0.08 }),
+      0xced2d6, 0x060708, this.asphaltTexture, this.dayAsphaltTexture
     );
 
     this.sharedMaterials = new Set([
@@ -301,6 +302,11 @@ export class TacticalWorld {
     if (isDay) {
       if (mat.userData.dayColor && mat.color) mat.color.copy(mat.userData.dayColor);
       if (mat.userData.dayEmissive && mat.emissive) mat.emissive.copy(mat.userData.dayEmissive);
+      if (mat.isMeshStandardMaterial) {
+        mat.roughness = mat.userData.dayRoughness ?? 0.78;
+        mat.metalness = mat.userData.dayMetalness ?? 0.08;
+        mat.envMapIntensity = mat.userData.dayEnvIntensity ?? 0.95;
+      }
       if (mat.userData.dayMap && mat.map !== mat.userData.dayMap) {
         mat.map = mat.userData.dayMap;
         mat.needsUpdate = true;
@@ -308,6 +314,11 @@ export class TacticalWorld {
     } else {
       if (mat.userData.flirColor && mat.color) mat.color.copy(mat.userData.flirColor);
       if (mat.userData.flirEmissive && mat.emissive) mat.emissive.copy(mat.userData.flirEmissive);
+      if (mat.isMeshStandardMaterial) {
+        mat.roughness = 0.96;
+        mat.metalness = 0.0;
+        mat.envMapIntensity = 0.0;
+      }
       if (mat.userData.flirMap && mat.map !== mat.userData.flirMap) {
         mat.map = mat.userData.flirMap;
         mat.needsUpdate = true;
@@ -356,14 +367,14 @@ export class TacticalWorld {
     const bp = this.activeBiome || BIOME_PRESETS.kedougou;
 
     if (isDay) {
-      // Rapport soleil / remplissage volontairement contrasté : c'est ce qui rend
-      // les ombres portées lisibles. Avec un ambiant trop haut, tout s'aplatit.
-      this.ambientLight.intensity = 0.20;
+      // Éclairage PBR haute dynamique : faible ambiant plat (remplacé par IBL PMREM ciel+soleil),
+      // soleil rasant vif pour des ombres portées profondes et un contraste photoréaliste !
+      this.ambientLight.intensity = 0.09;
       this.hemiLight.color.setHex(bp.hemiSky);
       this.hemiLight.groundColor.setHex(bp.hemiGround);
-      this.hemiLight.intensity = 0.40;
+      this.hemiLight.intensity = 0.42;
       this.dirLight.color.setHex(bp.sunColor);
-      this.dirLight.intensity = bp.sunIntensity;
+      this.dirLight.intensity = bp.sunIntensity * 1.22;
       this.scene.fog.color.setHex(bp.fogHex);
       this.scene.fog.density = bp.fogDensity;
     } else {
@@ -856,6 +867,7 @@ export class TacticalWorld {
 
   update(dt) {
     this.elapsed += dt;
+    this.timeUniform.value = this.elapsed;
 
     for (const dish of this.radarDishes) dish.rotation.y += dt * 1.45;
     for (const wt of this.windTurbines) wt.rotor.rotation.z -= dt * wt.speed;

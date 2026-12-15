@@ -227,6 +227,9 @@ export class FlirRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
+    // Environnement HDR procédural IBL (PMREM) : reflets ciel/soleil/désert réalistes sur tous les matériaux PBR
+    this.dayEnvMap = this.createProceduralDayEnvMap();
+
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.35);
@@ -271,6 +274,55 @@ export class FlirRenderer {
 
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMaterial);
     this.postScene.add(quad);
+  }
+
+  /**
+   * Génère une carte d'environnement HDR PBR (PMREM) 100 % hors-ligne (< 10 ms) :
+   * zénith azur, horizon chaud sahélien, disque solaire brillant et rebond sable/terre.
+   */
+  createProceduralDayEnvMap() {
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem.compileEquirectangularShader?.();
+      const envScene = new THREE.Scene();
+
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        vertexShader: `
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vDir;
+          void main() {
+            vec3 d = normalize(vDir);
+            vec3 sunDir = normalize(vec3(-0.62, 0.46, 0.63));
+            float up = clamp(d.y, -1.0, 1.0);
+            vec3 sky = mix(vec3(0.92, 0.86, 0.76), vec3(0.24, 0.54, 0.92), pow(max(0.0, up), 0.55));
+            vec3 ground = mix(vec3(0.56, 0.44, 0.30), vec3(0.28, 0.22, 0.16), pow(max(0.0, -up), 0.6));
+            vec3 col = up >= 0.0 ? sky : ground;
+            float sDot = max(0.0, dot(d, sunDir));
+            col += vec3(3.2, 2.7, 1.9) * pow(sDot, 48.0);
+            col += vec3(0.95, 0.80, 0.56) * pow(sDot, 6.0) * 0.35;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      const envSphere = new THREE.Mesh(new THREE.SphereGeometry(20, 24, 16), skyMat);
+      envScene.add(envSphere);
+
+      const rt = pmrem.fromScene(envScene, 0.03);
+      skyMat.dispose();
+      envSphere.geometry.dispose();
+      pmrem.dispose();
+      this._envRenderTarget = rt;
+      return rt.texture;
+    } catch {
+      return null;
+    }
   }
 
   setMode(mode) {
@@ -376,6 +428,12 @@ export class FlirRenderer {
     u.uZoomFactor.value = zoomFactor;
     u.uDamageGlitch.value = this.damageGlitch;
 
+    // Active l'IBL HDR PBR en mode JOUR, coupe totalement les reflets ciel en mode FLIR thermique
+    const desiredEnv = this.mode === 'DAY' ? this.dayEnvMap : null;
+    if (scene.environment !== desiredEnv) {
+      scene.environment = desiredEnv;
+    }
+
     this.renderer.setRenderTarget(this.renderTarget);
     this.renderer.clear();
     this.renderer.render(scene, camera);
@@ -385,6 +443,7 @@ export class FlirRenderer {
   }
 
   dispose() {
+    this._envRenderTarget?.dispose?.();
     this.renderTarget.dispose();
     this.postMaterial.dispose();
     this.renderer.dispose();

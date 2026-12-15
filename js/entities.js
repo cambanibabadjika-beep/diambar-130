@@ -41,7 +41,26 @@ export class EntityManager {
     this.geoCyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
     this.geoSphere = new THREE.SphereGeometry(0.5, 7, 7);
     this.geoOct = new THREE.OctahedronGeometry(1, 0);
-    this.sharedGeometries = new Set([this.geoBox, this.geoCyl, this.geoSphere, this.geoOct]);
+    this.geoShadowPlane = new THREE.PlaneGeometry(1, 1);
+    this.geoShadowPlane.rotateX(-Math.PI / 2);
+    this.sharedGeometries = new Set([this.geoBox, this.geoCyl, this.geoSphere, this.geoOct, this.geoShadowPlane]);
+    this.contactShadowTex = this.createContactShadowTexture();
+  }
+
+  createContactShadowTexture() {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    g.addColorStop(0, 'rgba(4, 6, 8, 0.72)');
+    g.addColorStop(0.55, 'rgba(4, 6, 8, 0.38)');
+    g.addColorStop(1, 'rgba(4, 6, 8, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
   }
 
   disposeSubtree(root) {
@@ -77,15 +96,29 @@ export class EntityManager {
   applyMaterialMode(root, isDay) {
     if (!root) return;
     root.traverse((obj) => {
+      if (obj.userData?.dayOnlyShadow) {
+        obj.visible = isDay;
+        return;
+      }
       if (!obj.isMesh || !obj.material) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
         if (isDay) {
           if (m.userData.dayColor && m.color) m.color.copy(m.userData.dayColor);
           if (m.userData.dayEmissive && m.emissive) m.emissive.copy(m.userData.dayEmissive);
+          if (m.isMeshStandardMaterial) {
+            m.roughness = m.userData.dayRoughness ?? 0.50;
+            m.metalness = m.userData.dayMetalness ?? 0.35;
+            m.envMapIntensity = m.userData.dayEnvIntensity ?? 1.0;
+          }
         } else {
           if (m.userData.flirColor && m.color) m.color.copy(m.userData.flirColor);
           if (m.userData.flirEmissive && m.emissive) m.emissive.copy(m.userData.flirEmissive);
+          if (m.isMeshStandardMaterial) {
+            m.roughness = 0.96;
+            m.metalness = 0.0;
+            m.envMapIntensity = 0.0;
+          }
         }
       }
     });
@@ -103,19 +136,36 @@ export class EntityManager {
     const spec = ENEMY_TYPES[typeId];
     const isFoot = typeId === 'infantry' || typeId === 'rpg';
     const isBoss = typeId === 'boss_tank';
+    // Matériaux PBR réalistes en mode JOUR (acier brossé, reflets soleil/ciel) + haute émission thermique en FLIR !
     const bodyMat = tagEntityDay(
-      makeHotMaterial(spec.heat),
+      makeThermalMaterial(spec.heat, {
+        roughness: isFoot ? 0.84 : 0.42,
+        metalness: isFoot ? 0.06 : 0.46,
+        envMapIntensity: isFoot ? 0.5 : 1.15,
+      }),
       isFoot ? 0x6b563e : isBoss ? 0x3b352c : typeId === 'sam' ? 0x685a46 : 0x8e7758
     );
+    bodyMat.userData.flirEmissive.setRGB(spec.heat * 0.72, spec.heat * 0.72, spec.heat * 0.72);
+
     const warmMat = tagEntityDay(
-      makeThermalMaterial(0.66),
+      makeThermalMaterial(0.66, {
+        roughness: typeId === 'bunker' ? 0.86 : 0.48,
+        metalness: typeId === 'bunker' ? 0.05 : 0.38,
+        envMapIntensity: 1.0,
+      }),
       isBoss ? 0x4b4236 : typeId === 'bunker' ? 0x887f70 : 0x7c684d
     );
     const hotEngineMat = tagEntityDay(
-      makeHotMaterial(1.0),
+      makeThermalMaterial(1.0, {
+        roughness: 0.30,
+        metalness: 0.72,
+        envMapIntensity: 1.25,
+      }),
       isFoot ? 0x52402c : 0x34383a
     );
-    const darkMat = tagEntityDay(makeThermalMaterial(0.26), 0x26282a);
+    hotEngineMat.userData.flirEmissive.setRGB(0.95, 0.95, 0.95);
+
+    const darkMat = tagEntityDay(makeThermalMaterial(0.26, { roughness: 0.78, metalness: 0.25 }), 0x26282a);
 
     let turret = null;
     let legs = null;
@@ -347,6 +397,24 @@ export class EntityManager {
       root.add(base, slit, dome, turret);
     }
 
+    // Ombre de contact douce radiale (AO) sous chaque véhicule/blindé/bunker : ancre visuellement l'unité !
+    if (!isFoot) {
+      const shW = isBoss ? 12.0 : typeId === 'tank' ? 9.4 : typeId === 'bunker' ? 19.5 : 6.8;
+      const shD = isBoss ? 17.5 : typeId === 'tank' ? 13.8 : typeId === 'bunker' ? 19.5 : 11.4;
+      const shMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        map: this.contactShadowTex,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      });
+      const shMesh = new THREE.Mesh(this.geoShadowPlane, shMat);
+      shMesh.scale.set(shW, 1, shD);
+      shMesh.position.y = 0.09;
+      shMesh.userData.dayOnlyShadow = true;
+      root.add(shMesh);
+    }
+
     return { root, turret, legs };
   }
 
@@ -357,7 +425,7 @@ export class EntityManager {
     const { root, turret, legs } = this.buildEnemyMesh(typeId);
     if (typeId !== 'infantry') {
       root.traverse((obj) => {
-        if (obj.isMesh) {
+        if (obj.isMesh && !obj.userData?.dayOnlyShadow) {
           obj.castShadow = true;
           obj.receiveShadow = true;
         }

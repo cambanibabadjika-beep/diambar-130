@@ -170,11 +170,14 @@ export const terrainMethods = {
     this.dayGroundTexture = dayTex;
 
     const mat = applyTerrainDetailShader(
-      new THREE.MeshLambertMaterial({
+      new THREE.MeshStandardMaterial({
         map: this.groundTexture,
         vertexColors: true,
         color: 0xa4a4a4,
         emissive: 0x0b0b0b,
+        roughness: 0.90,
+        metalness: 0.04,
+        envMapIntensity: 0.65,
       }),
       this.dayUniform,
       this.cliffUniformA,
@@ -182,7 +185,10 @@ export const terrainMethods = {
     );
     mat.userData.flirColor = new THREE.Color(0xa4a4a4);
     mat.userData.flirEmissive = new THREE.Color(0x0b0b0b);
-    tagDayStyle(mat, 0xffffff, 0x080705, this.groundTexture, dayTex);
+    mat.userData.dayRoughness = 0.90;
+    mat.userData.dayMetalness = 0.04;
+    mat.userData.dayEnvIntensity = 0.65;
+    tagDayStyle(mat, 0xffffff, 0x060504, this.groundTexture, dayTex);
     this.dualMaterials.push(mat);
 
     const terrain = new THREE.Mesh(geo, mat);
@@ -191,14 +197,116 @@ export const terrainMethods = {
   },
 
 
+  /**
+   * Shader d'eau photoréaliste animée (Océan Atlantique Dakar, fleuves Casamance/Falémé, oasis Ferlo) :
+   * vagues duales animées, réflexion Fresnel du ciel, scintillement spéculaire solaire doré & mode FLIR froid.
+   */
+  makeRealisticWaterMaterial({
+    deepHex = 0x0b3454,
+    shallowHex = 0x267d8e,
+    waveScale = 0.085,
+    waveSpeed = 1.15,
+    glintPower = 92.0,
+    flirShade = 0.14,
+  } = {}) {
+    const sunDir = (this.sunOffset || new THREE.Vector3(-280, 210, 285)).clone().normalize();
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: this.timeUniform,
+        uDayMode: this.dayUniform,
+        uSunDir: { value: sunDir },
+        uSkyHoriz: this.skyHorizUniform,
+        uSkyZenith: this.skyZenithUniform,
+        uDeepColor: { value: new THREE.Color(deepHex) },
+        uShallowColor: { value: new THREE.Color(shallowHex) },
+        uWaveScale: { value: waveScale },
+        uWaveSpeed: { value: waveSpeed },
+        uGlintPower: { value: glintPower },
+        uFlirShade: { value: flirShade },
+      },
+      vertexShader: `
+        attribute vec3 color;
+        varying vec3 vWorldPos;
+        varying vec3 vColor;
+        void main() {
+          vColor = color;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uDayMode;
+        uniform vec3 uSunDir;
+        uniform vec3 uSkyHoriz;
+        uniform vec3 uSkyZenith;
+        uniform vec3 uDeepColor;
+        uniform vec3 uShallowColor;
+        uniform float uWaveScale;
+        uniform float uWaveSpeed;
+        uniform float uGlintPower;
+        uniform float uFlirShade;
+        varying vec3 vWorldPos;
+        varying vec3 vColor;
+
+        void main() {
+          vec2 p = vWorldPos.xz * uWaveScale;
+          float t = uTime * uWaveSpeed;
+
+          // Houle multi-directionnelle + rides capillaires animées
+          float w1 = sin(p.x * 1.15 + p.y * 0.42 + t * 1.15);
+          float w2 = cos(p.x * 0.65 - p.y * 1.38 + t * 0.92);
+          float w3 = sin((p.x + p.y) * 2.4 - t * 1.65) * 0.45;
+          float w4 = cos((p.x * 1.9 - p.y * 2.1) + t * 2.1) * 0.30;
+
+          vec3 n = normalize(vec3(
+            (w1 * 0.065 + w3 * 0.045 + w4 * 0.03),
+            1.0,
+            (w2 * 0.065 - w3 * 0.040 + w4 * 0.03)
+          ));
+
+          vec3 viewDir = normalize(cameraPosition - vWorldPos);
+          vec3 sunDir = normalize(uSunDir);
+
+          // Couleur d'eau profonde / peu profonde pilotée par les vertexColors de profondeur
+          float depthMix = clamp((vColor.r - 0.68) * 2.4, 0.0, 1.0);
+          vec3 waterBase = mix(uDeepColor, uShallowColor, depthMix);
+
+          // Réflexion Fresnel du ciel azur sur les vagues
+          float fresnel = pow(1.0 - max(0.0, dot(n, viewDir)), 3.6);
+          vec3 skyRefl = mix(uSkyZenith, uSkyHoriz, 0.42);
+          vec3 dayCol = mix(waterBase, skyRefl, clamp(0.18 + fresnel * 0.68, 0.0, 0.86));
+
+          // Scintillement spéculaire solaire doré (sun glint sur crêtes)
+          vec3 halfVec = normalize(sunDir + viewDir);
+          float spec = pow(max(0.0, dot(n, halfVec)), uGlintPower);
+          float broadSpec = pow(max(0.0, dot(n, halfVec)), 14.0) * 0.16;
+          dayCol += vec3(1.0, 0.92, 0.72) * (spec * 1.45 + broadSpec);
+
+          // Légère écume blanche sur les plus hautes crêtes de houle
+          float crest = smoothstep(1.32, 1.95, w1 + w2 + w3);
+          dayCol = mix(dayCol, vec3(0.92, 0.96, 0.98), crest * 0.22);
+
+          // Mode FLIR : eau froide sombre avec fines rides thermiques
+          float flirLum = uFlirShade + (w1 + w2) * 0.015;
+          vec3 flirCol = vec3(flirLum);
+
+          gl_FragColor = vec4(mix(flirCol, dayCol, uDayMode), 1.0);
+        }
+      `,
+    });
+  },
+
   addSkyDome() {
-    const geo = new THREE.SphereGeometry(1850, 22, 12);
+    const geo = new THREE.SphereGeometry(1850, 28, 16);
     const sunDir = (this.sunOffset || new THREE.Vector3(0.5, 0.5, 0.5)).clone().normalize();
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       uniforms: {
+        uTime: this.timeUniform,
         uDayMode: this.dayUniform,
         uSkyHoriz: this.skyHorizUniform,
         uSkyZenith: this.skyZenithUniform,
@@ -213,18 +321,51 @@ export const terrainMethods = {
         }
       `,
       fragmentShader: `
+        uniform float uTime;
         uniform float uDayMode;
         uniform vec3 uSkyHoriz;
         uniform vec3 uSkyZenith;
         uniform vec3 uSunDir;
         varying vec3 vWorldPos;
+
+        float sHash(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.5);
+          return fract(p.x * p.y);
+        }
+        float sNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(sHash(i), sHash(i + vec2(1.0, 0.0)), u.x),
+            mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
         void main() {
           vec3 dir = normalize(vWorldPos);
-          float h = clamp(dir.y * 1.4, 0.0, 1.0);
-          vec3 dayCol = mix(uSkyHoriz, uSkyZenith, pow(h, 0.56));
+          float h = clamp(dir.y * 1.45, 0.0, 1.0);
+          vec3 dayCol = mix(uSkyHoriz, uSkyZenith, pow(h, 0.52));
+
+          // Disque solaire + halo atmosphérique Mie
           float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
-          dayCol += vec3(1.0, 0.90, 0.72) * pow(sunDot, 22.0) * 0.45;
-          dayCol += vec3(1.0, 0.86, 0.66) * pow(sunDot, 4.0) * 0.10;
+          dayCol += vec3(1.0, 0.94, 0.80) * pow(sunDot, 240.0) * 1.65;
+          dayCol += vec3(1.0, 0.88, 0.68) * pow(sunDot, 22.0) * 0.42;
+          dayCol += vec3(1.0, 0.84, 0.62) * pow(sunDot, 4.0) * 0.12;
+
+          // Nuages volumétriques stratifiés dérivant doucement dans le ciel
+          if (dir.y > 0.03) {
+            vec2 cloudUv = dir.xz / (dir.y + 0.22) * 1.45 + vec2(uTime * 0.008, uTime * 0.003);
+            float c1 = sNoise(cloudUv * 1.6);
+            float c2 = sNoise(cloudUv * 3.4 + vec2(4.2, 1.7)) * 0.5;
+            float c3 = sNoise(cloudUv * 7.0 - vec2(2.1, 6.3)) * 0.25;
+            float cloud = smoothstep(0.92, 1.42, c1 + c2 + c3) * smoothstep(0.03, 0.24, dir.y);
+            vec3 cloudCol = mix(vec3(0.84, 0.86, 0.90), vec3(1.0, 0.97, 0.92), 0.45 + sunDot * 0.55);
+            dayCol = mix(dayCol, cloudCol, cloud * 0.62);
+          }
+
           vec3 flirCol = mix(vec3(0.07, 0.08, 0.08), vec3(0.02, 0.03, 0.03), h);
           gl_FragColor = vec4(mix(flirCol, dayCol, uDayMode), 1.0);
         }
@@ -251,10 +392,14 @@ export const terrainMethods = {
     const steps = 50;
     const dz = (zEnd - zStart) / steps;
 
-    const riverMat = new THREE.MeshBasicMaterial({ map: this.riverTexture, color: 0x2f2f2f, vertexColors: true });
-    riverMat.userData.flirColor = new THREE.Color(0x2f2f2f);
-    tagDayStyle(riverMat, tropical ? 0x4f8a80 : 0x86a8b4, 0x000000, this.riverTexture, this.dayRiverTexture);
-    this.dualMaterials.push(riverMat);
+    const riverMat = this.makeRealisticWaterMaterial({
+      deepHex: tropical ? 0x103c38 : 0x16445c,
+      shallowHex: tropical ? 0x2c786a : 0x3b8698,
+      waveScale: 0.16,
+      waveSpeed: 1.55,
+      glintPower: 76.0,
+      flirShade: 0.16,
+    });
 
     const bankMat = this.makeDualMaterial(0.11, tropical ? 0x295e28 : 0x4f7439);
     const gravelMat = this.makeDualMaterial(0.18, tropical ? 0x5c7c42 : 0xb89c72);
@@ -624,10 +769,14 @@ export const terrainMethods = {
     shoreRing.rotation.x = -Math.PI / 2;
     shoreRing.position.y = 0.022;
 
-    const waterMat = new THREE.MeshBasicMaterial({ map: this.riverTexture, color: 0x2b2b2b, vertexColors: true });
-    waterMat.userData.flirColor = new THREE.Color(0x2b2b2b);
-    tagDayStyle(waterMat, 0x79bcc0, 0x000000, this.riverTexture, this.dayRiverTexture);
-    this.dualMaterials.push(waterMat);
+    const waterMat = this.makeRealisticWaterMaterial({
+      deepHex: 0x11586a,
+      shallowHex: 0x38b6b8,
+      waveScale: 0.22,
+      waveSpeed: 0.95,
+      glintPower: 68.0,
+      flirShade: 0.15,
+    });
     const lakeGeo = new THREE.CircleGeometry(radius, 28);
     {
       // Léger dégradé centre clair / berges sombres : un disque uni se lit comme
@@ -689,10 +838,14 @@ export const terrainMethods = {
     this.radarFeatures.oceanWestX = coastX;
     this.radarFeatures.labels.push({ x: coastX - 68, z: -30, text: 'OCÉAN' });
 
-    const oceanMat = new THREE.MeshBasicMaterial({ map: this.riverTexture, color: 0x242424, vertexColors: true });
-    oceanMat.userData.flirColor = new THREE.Color(0x242424);
-    tagDayStyle(oceanMat, 0xb6d4e4, 0x000000, this.riverTexture, this.dayOceanTexture);
-    this.dualMaterials.push(oceanMat);
+    const oceanMat = this.makeRealisticWaterMaterial({
+      deepHex: 0x082a4c,
+      shallowHex: 0x22849e,
+      waveScale: 0.062,
+      waveSpeed: 1.15,
+      glintPower: 96.0,
+      flirShade: 0.13,
+    });
 
     // Grande étendue Atlantique à l'Ouest
     const seaW = 920;
