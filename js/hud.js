@@ -68,6 +68,7 @@ export class TacticalHUD {
 
     this.hitMarkerTimer = 0;
     this.hitMarkerKill = false;
+    this.reticleBloom = 0;
     this.bannerTimer = 0;
     this.floatingTexts = [];
     this.radioEntries = [];
@@ -193,6 +194,11 @@ export class TacticalHUD {
   triggerHitMarker(isKill = false) {
     this.hitMarkerTimer = isKill ? 0.34 : 0.18;
     this.hitMarkerKill = isKill;
+  }
+
+  triggerWeaponKick(weaponId = '25mm') {
+    const kick = weaponId === '105mm' ? 18 : weaponId === '40mm' ? 9.5 : 4.2;
+    this.reticleBloom = Math.min(24, this.reticleBloom + kick);
   }
 
   flashBanner(text) {
@@ -1207,14 +1213,19 @@ export class TacticalHUD {
     const liveTof = camera.computeFlightTime(st.stats.muzzleVelocity, aimGroundPoint);
     const liveRangeM = Math.round(camera.slantRangeMeters(aimGroundPoint));
 
+    // Décroissance fluide du recul visuel du réticule (effet canon embarqué Shadow Company)
+    this.reticleBloom = Math.max(0, this.reticleBloom - dt * (id === '105mm' ? 32 : id === '40mm' ? 38 : 42));
+    const bloom = this.reticleBloom;
+
     ctx.save();
     ctx.strokeStyle = mainColor;
     ctx.fillStyle = mainColor;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.65;
 
     if (id === '25mm') {
-      const gap = 5;
-      const len = 15;
+      // Réticule Shadow Company GAU-12 25 mm : croix fine + crochets L réactifs au recul rotatif
+      const gap = 5 + bloom * 0.7;
+      const len = 16;
       ctx.beginPath();
       ctx.moveTo(rx - gap - len, ry); ctx.lineTo(rx - gap, ry);
       ctx.moveTo(rx + gap, ry); ctx.lineTo(rx + gap + len, ry);
@@ -1222,37 +1233,92 @@ export class TacticalHUD {
       ctx.moveTo(rx, ry + gap); ctx.lineTo(rx, ry + gap + len);
       ctx.stroke();
 
-      ctx.fillRect(rx - 1, ry - 1, 2, 2);
+      // Crochets d'angle tactiques (s'écartent en rafale)
+      const b = 15 + bloom * 0.65;
+      const bl = 5;
+      ctx.strokeStyle = inkDim;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(rx - b, ry - b + bl); ctx.lineTo(rx - b, ry - b); ctx.lineTo(rx - b + bl, ry - b);
+      ctx.moveTo(rx + b - bl, ry - b); ctx.lineTo(rx + b, ry - b); ctx.lineTo(rx + b, ry - b + bl);
+      ctx.moveTo(rx - b, ry + b - bl); ctx.lineTo(rx - b, ry + b); ctx.lineTo(rx - b + bl, ry + b);
+      ctx.moveTo(rx + b - bl, ry + b); ctx.lineTo(rx + b, ry + b); ctx.lineTo(rx + b, ry + b - bl);
+      ctx.stroke();
+
+      ctx.fillStyle = mainColor;
+      ctx.fillRect(rx - 1.2, ry - 1.2, 2.4, 2.4);
 
       if (st.heat > 2) {
         const heatRatio = Math.min(1, st.heat / 100);
         ctx.beginPath();
         ctx.strokeStyle = st.overheated || heatRatio > 0.78 ? inkAlert : inkDim;
-        ctx.lineWidth = 2.2;
-        ctx.arc(rx, ry, 25, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * heatRatio);
+        ctx.lineWidth = 2.4;
+        ctx.arc(rx, ry, 27 + bloom * 0.35, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * heatRatio);
         ctx.stroke();
       }
     } else if (id === '40mm') {
+      // Réticule Shadow Company Bofors 40 mm : longs bras gradués (mil-dots) + boîte de dispersion + pips d'obus
       const projPx = camera.worldRadiusToScreenPixels(
         aimGroundPoint,
         st.stats.splashRadius,
         this.width,
         this.height
       );
-      const r = Math.max(22, Math.min(72, projPx));
+      const r = Math.max(24, Math.min(70, projPx)) + bloom * 0.55;
+      const armLen = Math.max(48, r + 24);
+      const box = 9 + bloom * 0.35;
 
+      // Boîte centrale de précision
+      ctx.strokeRect(rx - box, ry - box, box * 2, box * 2);
+
+      // Cercle de souffle discret
+      ctx.save();
+      ctx.strokeStyle = inkDim;
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([5, 5]);
       ctx.beginPath();
       ctx.arc(rx, ry, r, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
 
+      // Longs bras stadiamétriques avec graduations mil-dot
+      ctx.strokeStyle = mainColor;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(rx - r - 12, ry); ctx.lineTo(rx - r + 5, ry);
-      ctx.moveTo(rx + r - 5, ry); ctx.lineTo(rx + r + 12, ry);
-      ctx.moveTo(rx, ry - r - 12); ctx.lineTo(rx, ry - r + 5);
-      ctx.moveTo(rx, ry + r - 5); ctx.lineTo(rx, ry + r + 12);
+      ctx.moveTo(rx - armLen, ry); ctx.lineTo(rx - box - 4, ry);
+      ctx.moveTo(rx + box + 4, ry); ctx.lineTo(rx + armLen, ry);
+      ctx.moveTo(rx, ry - armLen); ctx.lineTo(rx, ry - box - 4);
+      ctx.moveTo(rx, ry + box + 4); ctx.lineTo(rx, ry + armLen);
+      for (let t = 1; t <= 3; t++) {
+        const d = box + 12 + t * 11;
+        if (d < armLen - 2) {
+          const h = t === 2 ? 5 : 3;
+          ctx.moveTo(rx - d, ry - h); ctx.lineTo(rx - d, ry + h);
+          ctx.moveTo(rx + d, ry - h); ctx.lineTo(rx + d, ry + h);
+          ctx.moveTo(rx - h, ry - d); ctx.lineTo(rx + h, ry - d);
+          ctx.moveTo(rx - h, ry + d); ctx.lineTo(rx + h, ry + d);
+        }
+      }
       ctx.stroke();
-
       ctx.fillRect(rx - 1.5, ry - 1.5, 3, 3);
+
+      // Pips d'obus restants dans le chargeur Bofors juste sous le viseur
+      const maxPips = Math.min(8, st.maxAmmo || 5);
+      const pipW = 7;
+      const pipGap = 4;
+      const totalW = maxPips * pipW + (maxPips - 1) * pipGap;
+      const py = ry + box + 14;
+      for (let i = 0; i < maxPips; i++) {
+        const px = rx - totalW * 0.5 + i * (pipW + pipGap);
+        if (i < st.ammo && !st.reloading) {
+          ctx.fillStyle = mainColor;
+          ctx.fillRect(px, py, pipW, 4);
+        } else {
+          ctx.strokeStyle = inkDim;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px, py, pipW, 4);
+        }
+      }
 
       if (st.reloading) {
         const prog = 1 - st.reloadTimer / st.stats.reloadTime;
@@ -1263,41 +1329,57 @@ export class TacticalHUD {
         ctx.stroke();
       }
     } else if (id === '105mm') {
+      // Réticule iconique Shadow Company M102 105 mm : grand cadre carré à coins tactiques + anneau de souffle
       const projPx = camera.worldRadiusToScreenPixels(
         aimGroundPoint,
         st.stats.splashRadius,
         this.width,
         this.height
       );
-      const r = Math.max(46, Math.min(155, projPx));
+      const r = Math.max(48, Math.min(150, projPx)) + bloom * 0.7;
+      const box = Math.max(38, Math.min(96, r * 0.68));
+      const cLen = Math.max(16, box * 0.34);
 
+      // Anneau de souffle externe en pointillés fins
       ctx.save();
-      ctx.setLineDash([10, 6]);
+      ctx.strokeStyle = inkDim;
+      ctx.lineWidth = 1.15;
+      ctx.setLineDash([10, 7]);
       ctx.beginPath();
       ctx.arc(rx, ry, r, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
-      ctx.beginPath();
-      ctx.strokeStyle = inkDim;
-      ctx.arc(rx, ry, r * 0.35, 0, Math.PI * 2);
-      ctx.stroke();
-
+      // Grand cadre carré AC-130 (coins épais caractéristiques du 105 mm)
       ctx.strokeStyle = mainColor;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(rx - r - 18, ry); ctx.lineTo(rx - 10, ry);
-      ctx.moveTo(rx + 10, ry); ctx.lineTo(rx + r + 18, ry);
-      ctx.moveTo(rx, ry - r - 18); ctx.lineTo(rx, ry - 10);
-      ctx.moveTo(rx, ry + 10); ctx.lineTo(rx, ry + r + 18);
+      ctx.moveTo(rx - box, ry - box + cLen); ctx.lineTo(rx - box, ry - box); ctx.lineTo(rx - box + cLen, ry - box);
+      ctx.moveTo(rx + box - cLen, ry - box); ctx.lineTo(rx + box, ry - box); ctx.lineTo(rx + box, ry - box + cLen);
+      ctx.moveTo(rx - box, ry + box - cLen); ctx.lineTo(rx - box, ry + box); ctx.lineTo(rx - box + cLen, ry + box);
+      ctx.moveTo(rx + box - cLen, ry + box); ctx.lineTo(rx + box, ry + box); ctx.lineTo(rx + box, ry + box - cLen);
       ctx.stroke();
 
+      // Croix centrale ouverte de précision + graduations externes
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(rx - box - 26, ry); ctx.lineTo(rx - 10, ry);
+      ctx.moveTo(rx + 10, ry); ctx.lineTo(rx + box + 26, ry);
+      ctx.moveTo(rx, ry - box - 22); ctx.lineTo(rx, ry - 10);
+      ctx.moveTo(rx, ry + 10); ctx.lineTo(rx, ry + box + 22);
+      ctx.stroke();
+
+      ctx.fillRect(rx - 1.5, ry - 1.5, 3, 3);
+
+      // Barre horizontale de rechargement culasse 105 mm juste sous le cadre
       if (st.reloading) {
         const prog = 1 - st.reloadTimer / st.stats.reloadTime;
-        ctx.beginPath();
-        ctx.strokeStyle = inkAlert;
-        ctx.lineWidth = 3;
-        ctx.arc(rx, ry, r + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
-        ctx.stroke();
+        const barW = box * 1.4;
+        const by = ry + box + 10;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.fillRect(rx - barW * 0.5, by, barW, 4);
+        ctx.fillStyle = inkAlert;
+        ctx.fillRect(rx - barW * 0.5, by, barW * prog, 4);
       }
     }
 

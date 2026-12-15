@@ -17,9 +17,10 @@ const RADIO_KILL_CALLOUTS = [
 ];
 
 const RADIO_MULTIKILL_CALLOUTS = [
-  'Tir dévastateur ! Multiples contacts éliminés !',
-  'Carnage sur la zone d\'impact ! Excellent travail !',
-  'Colonne ennemie pulvérisée !',
+  'Boom ! En plein dans le mille ! Multiples cibles pulvérisées !',
+  'Superbe impact ! Ils n\'ont rien vu venir !',
+  'Direct au but ! Colonne ennemie anéantie !',
+  'Tir dévastateur ! Continuez le déluge de feu !',
 ];
 
 export class GunshipGame {
@@ -45,6 +46,33 @@ export class GunshipGame {
       this.world,
       this.entities
     );
+
+    // Callbacks Shadow Company AC-130 : recul visuel réticule + annonces courtes équipage 105 mm
+    this._crew105Cooldown = 0;
+    this.weapons.onWeaponFired = (weaponId) => {
+      this.hud.triggerWeaponKick?.(weaponId);
+      if (weaponId === '105mm' && this._crew105Cooldown <= 0 && !this.spottedTarget) {
+        this._crew105Cooldown = 14;
+        const lines = ['Obus 105 parti !', 'Tir 105 en vol, attention à l\'impact !'];
+        this.emitRadio(lines[Math.floor(Math.random() * lines.length)], 'info', true, { urgent: false });
+      }
+    };
+    this.weapons.onWeaponReloaded = (weaponId) => {
+      if (weaponId === '105mm') {
+        this.hud.flashBanner('OBUSIER 105 MM · PRÊT AU TIR');
+        if (this._crew105Cooldown <= 6 && !this.spottedTarget) {
+          this.emitRadio('105 prête, feu à volonté !', 'confirm', true, { urgent: false });
+        }
+      }
+    };
+    this.weapons.onWeaponSwitched = (weaponId) => {
+      const labels = {
+        '25mm': 'GAU-12 25 MM · ARMÉ',
+        '40mm': 'BOFORS L/60 40 MM · ARMÉ',
+        '105mm': 'OBUSIER M102 105 MM · ARMÉ',
+      };
+      if (labels[weaponId]) this.hud.flashBanner(labels[weaponId]);
+    };
 
     this.state = 'ATTRACT';
     this.mode = 'survival';
@@ -929,6 +957,7 @@ export class GunshipGame {
 
     this.elapsedMission += dt;
     this.radioCooldown = Math.max(0, this.radioCooldown - dt);
+    this._crew105Cooldown = Math.max(0, (this._crew105Cooldown || 0) - dt);
     this.rocketWarningCooldown = Math.max(0, this.rocketWarningCooldown - dt);
     this.friendlyWarnCooldown = Math.max(0, this.friendlyWarnCooldown - dt);
     this.ricochetWarnCooldown = Math.max(0, this.ricochetWarnCooldown - dt);

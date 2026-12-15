@@ -1141,53 +1141,57 @@ export class SoundEngine {
       }
     } else if (weaponId === '105mm' || weaponId === 'laser') {
       const isLaser = weaponId === 'laser';
-      this.duckEngine(0.38, 0.55);
+      this.duckEngine(0.45, 0.65);
+
+      // Phase 1 (t=0) : Claquement supersonique d'onde de choc initial (signature MW2 Shadow Company 105 mm)
+      this.playFilteredNoise({
+        buffer: this.noiseBuffer,
+        start: now,
+        duration: 0.095,
+        filterType: 'bandpass',
+        freqStart: 1750,
+        freqEnd: 380,
+        q: 0.9,
+        volume: this.isMobileAudio ? 0.34 : 0.38,
+        dest: this.weaponsGain,
+        reverb: this.exteriorSend,
+      });
+
+      // Phase 2 (+22 ms) : Tonnerre sismique principal (explosion 105 mm + souffle grave roulant)
+      const blastAt = now + 0.022;
       const played = this.playSample('impact_105mm', {
-        now,
-        volume: isLaser ? 0.80 : 0.82,
-        rate: isLaser ? 1.04 + Math.random() * 0.05 : 0.94 + Math.random() * 0.06,
-        maxDuration: isLaser ? 1.55 : (this.isMobileAudio ? 2.0 : 2.4),
-        fadeOut: 0.78,
-        highpassHz: 72,
+        now: blastAt,
+        volume: isLaser ? 0.84 : 0.88,
+        rate: isLaser ? 1.04 + Math.random() * 0.05 : 0.92 + Math.random() * 0.06,
+        maxDuration: isLaser ? 1.65 : (this.isMobileAudio ? 2.2 : 2.6),
+        fadeOut: 0.82,
+        highpassHz: 68,
         lowpassHz: Math.min(14000, airCutoff * 1.35),
         pan,
         reverb: this.exteriorSend,
       });
-      // Souffle grave + claquement d'onde de choc audible même sur mobile
       this.playFilteredNoise({
         buffer: this.brownNoiseBuffer,
-        start: now,
-        duration: 0.50,
+        start: blastAt,
+        duration: 0.58,
         filterType: 'lowpass',
-        freqStart: 540,
-        freqEnd: 90,
-        q: 0.85,
-        volume: this.isMobileAudio ? 0.40 : 0.44,
+        freqStart: 560,
+        freqEnd: 84,
+        q: 0.88,
+        volume: this.isMobileAudio ? 0.44 : 0.48,
         dest: this.saturator,
         reverb: this.isMobileAudio ? null : this.exteriorSend,
-      });
-      this.playFilteredNoise({
-        buffer: this.noiseBuffer,
-        start: now,
-        duration: 0.16,
-        filterType: 'bandpass',
-        freqStart: 920,
-        freqEnd: 260,
-        q: 1.0,
-        volume: this.isMobileAudio ? 0.22 : 0.24,
-        dest: this.weaponsGain,
-        reverb: this.exteriorSend,
       });
       if (!played) {
         this.playFilteredNoise({
           buffer: this.brownNoiseBuffer,
-          start: now,
-          duration: 1.25,
+          start: blastAt,
+          duration: 1.35,
           filterType: 'lowpass',
-          freqStart: 520,
-          freqEnd: 75,
+          freqStart: 540,
+          freqEnd: 72,
           q: 0.65,
-          volume: 0.80,
+          volume: 0.82,
           dest: this.saturator,
           reverb: this.exteriorSend,
         });
@@ -1203,7 +1207,7 @@ export class SoundEngine {
             freqStart: 900 + Math.random() * 1500,
             freqEnd: 600,
             q: 2.0,
-            volume: 0.05,
+            volume: 0.055,
             dest,
           });
         }
@@ -1287,23 +1291,25 @@ export class SoundEngine {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     if (weaponId === '105mm') {
-      // Séquence mécanique authentique du servant 105 mm :
-      // 1) Ouverture lourde du bloc culasse acier
-      this.playSteelClank(now + 0.12, 410, 0.14, 0.22);
+      // Séquence mécanique authentique Shadow Company du servant 105 mm :
+      // 1) Déverrouillage lourd de la culasse + chute de l'énorme douille laiton sur le plancher
+      this.playSteelClank(now + 0.12, 410, 0.14, 0.24);
+      this.playBrassCasingDrop(now + 0.42, 1180, 0.14, 0.095);
+      this.playBrassCasingDrop(now + 0.58, 1320, 0.10, 0.065);
       // 2) Glissement métallique de l'obus de 15 kg dans la chambre rayée ("SHHHH-THUNK")
       this.playFilteredNoise({
         buffer: this.pinkNoiseBuffer,
-        start: now + 0.85,
-        duration: 0.42,
+        start: now + 0.92,
+        duration: 0.44,
         filterType: 'bandpass',
         freqStart: 620,
         freqEnd: 1180,
         q: 2.8,
-        volume: 0.14,
+        volume: 0.16,
         dest: this.weaponsGain,
         reverb: this.reverbSend,
       });
-      this.playSteelClank(now + 1.32, 320, 0.12, 0.26);
+      this.playSteelClank(now + 1.44, 310, 0.14, 0.28);
     } else {
       // Insertion ferme d'une lame-chargeur Bofors 40 mm
       this.playSteelClank(now + 0.06, 860, 0.07, 0.18);
@@ -1337,22 +1343,32 @@ export class SoundEngine {
     }
   }
 
-  playWeaponSwitch() {
+  playWeaponSwitch(weaponId = '25mm') {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    // Commutateur rotatif lourd militaire (bruit sec + clic métallique)
-    this.playSteelClank(now, 1450, 0.032, 0.13);
-    this.playFilteredNoise({
-      buffer: this.noiseBuffer,
-      start: now,
-      duration: 0.022,
-      filterType: 'bandpass',
-      freqStart: 2200,
-      freqEnd: 1400,
-      q: 2.0,
-      volume: 0.09,
-      dest: this.masterGain,
-    });
+    // Son mécanique distinct par calibre (servomoteur tourelle AC-130 Shadow Company)
+    if (weaponId === '25mm') {
+      this.playSteelClank(now, 1650, 0.03, 0.12);
+      this.playFilteredNoise({
+        buffer: this.pinkNoiseBuffer,
+        start: now + 0.02,
+        duration: 0.16,
+        filterType: 'bandpass',
+        freqStart: 310,
+        freqEnd: 740,
+        q: 4.2,
+        volume: 0.12,
+        dest: this.masterGain,
+      });
+    } else if (weaponId === '40mm') {
+      this.playSteelClank(now, 920, 0.06, 0.18);
+      this.playSteelClank(now + 0.06, 610, 0.055, 0.14);
+    } else if (weaponId === '105mm') {
+      this.playSteelClank(now, 480, 0.10, 0.22);
+      this.playTone(880, 1180, 0.055, 0.06, 'sine', now + 0.08);
+    } else {
+      this.playSteelClank(now, 1450, 0.032, 0.13);
+    }
   }
 
   playFlirToggle() {
