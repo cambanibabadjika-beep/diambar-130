@@ -1,5 +1,6 @@
 package sn.fas.diambar130;
 
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +21,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DiambarTtsPlugin.class);
         super.onCreate(savedInstanceState);
 
+        // Verrouille l'application mobile en mode PAYSAGE (gauche/droite automatique)
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

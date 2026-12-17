@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg" />
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="./dist/style.min.css?v=7196cd63" />
+  <link rel="stylesheet" href="./dist/style.min.css?v=0515abf4" />
 </head>
 <body>
   <!-- Rendu 3D WebGL (Three.js + Shader FLIR AGC) -->
@@ -303,7 +303,7 @@
 
     <!-- Barre inférieure flottante : aperçu en direct des 5 biomes + capteur Jour/FLIR -->
     <footer class="title-bottombar">
-      <div class="title-build-tag">BUILD v3.5.0 · 7196cd63</div>
+      <div class="title-build-tag">BUILD v3.6.0 · 0515abf4</div>
 
       <div class="title-live-dock">
         <div class="dock-group" role="radiogroup" aria-label="Aperçu des 5 biomes du Sénégal">
@@ -593,6 +593,17 @@
     </div>
   </section>
 
-  <script type="module" src="./dist/app.min.js?v=7196cd63"></script>
+  <!-- Invite rotation Paysage (affichée uniquement sur smartphone Web tenu à la verticale) -->
+  <div id="rotate-landscape-overlay" class="rotate-landscape-overlay" role="dialog" aria-label="Mode paysage requis">
+    <div class="rotate-card">
+      <div class="rotate-icon" aria-hidden="true">📱↻</div>
+      <div class="rotate-eyebrow">DIAMBAR-130 · COCKPIT AC-130</div>
+      <h2>TOURNEZ VOTRE TÉLÉPHONE EN PAYSAGE</h2>
+      <p>Le jeu est verrouillé en mode paysage sur mobile pour profiter des graphismes HD et d'un contrôle tactile optimal.</p>
+      <button id="btn-lock-landscape" class="btn btn-primary" type="button">PASSER EN PLEIN ÉCRAN PAYSAGE</button>
+    </div>
+  </div>
+
+  <script type="module" src="./dist/app.min.js?v=0515abf4"></script>
 </body>
 </html>

@@ -91,8 +91,8 @@ export class TacticalHUD {
   resize(w, h) {
     this.width = Math.max(1, w);
     this.height = Math.max(1, h);
-    // Sur mobile, plafonne le DPR du canvas 2D HUD à 1.25 (2,5x moins de pixels à redessiner par frame)
-    const maxHudDpr = this.isMobileHud || this.width <= 960 ? 1.25 : 2;
+    // Netteté HD sur le HUD 2D mobile (1.75x) tout en évitant le shadowBlur logiciel
+    const maxHudDpr = this.isMobileHud || this.width <= 960 ? 1.75 : 2;
     this.dpr = Math.min(window.devicePixelRatio || 1, maxHudDpr);
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);

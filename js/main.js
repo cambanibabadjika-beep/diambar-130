@@ -57,9 +57,44 @@ class AppController {
     this.lastRunSummary = null;
 
     this.bindUI();
+    this.setupLandscapeLock();
     this.syncSettingsUI();
     this.registerPWA();
     this.initProfile();
+  }
+
+  setupLandscapeLock() {
+    const isTouch = Boolean(this.controls?.isTouchDevice || this.storage?.isNativeApp);
+    if (!isTouch) return;
+
+    const tryLock = async () => {
+      try {
+        if (!document.fullscreenElement && document.documentElement?.requestFullscreen) {
+          await document.documentElement.requestFullscreen().catch(() => {});
+        }
+        if (screen.orientation?.lock) {
+          await screen.orientation.lock('landscape').catch(() => {});
+        }
+      } catch {
+        // Certains navigateurs iOS/Android bloquent screen.orientation.lock : l'overlay CSS guide l'utilisateur
+      }
+    };
+
+    document.getElementById('btn-lock-landscape')?.addEventListener('click', () => {
+      this.audio.unlock?.();
+      tryLock();
+    });
+
+    // Tente automatiquement le verrouillage paysage au premier appui tactile dans le jeu
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        if (screen.orientation?.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      },
+      { once: true, passive: true }
+    );
   }
 
   async initProfile() {

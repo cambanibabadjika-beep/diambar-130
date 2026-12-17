@@ -428,11 +428,11 @@ export class TacticalWorld {
       this.dirLight.castShadow = false;
     } else {
       this.dirLight.castShadow = true;
-      // Sur mobile, 512 px en Équilibré (4x moins de texels d'ombre) et 1024 px en Élevé
+      // Ombres nettes HD : 1024 px en Équilibré mobile (au lieu de 512 px pixellisé) et 2048 px en Haute PC
       const sz = isMobile
         ? quality === 'balanced'
-          ? 512
-          : 1024
+          ? 1024
+          : 1536
         : quality === 'balanced'
         ? 1024
         : 2048;
@@ -443,7 +443,7 @@ export class TacticalWorld {
           this.dirLight.shadow.map = null;
         }
       }
-      this.shadowHalfExtent = isMobile ? (quality === 'balanced' ? 175 : 210) : quality === 'balanced' ? 200 : 260;
+      this.shadowHalfExtent = isMobile ? (quality === 'balanced' ? 185 : 220) : quality === 'balanced' ? 200 : 260;
       const cam = this.dirLight.shadow.camera;
       cam.left = -this.shadowHalfExtent;
       cam.right = this.shadowHalfExtent;

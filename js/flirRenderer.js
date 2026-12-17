@@ -60,10 +60,12 @@ const FLIR_FRAGMENT_SHADER = `
   void main() {
     vec2 uv = vUv;
 
-    // Légère courbure optique de la tourelle optronique AN/AAQ-26 / MX-20
+    // Courbure optique de la tourelle uniquement en mode FLIR (en mode JOUR, mapping 1:1 pixel-net sans flou !)
     vec2 centered = uv - 0.5;
     float r2 = dot(centered, centered);
-    uv = 0.5 + centered * (1.0 + r2 * 0.038);
+    if (uDayMode < 0.5) {
+      uv = 0.5 + centered * (1.0 + r2 * 0.034);
+    }
 
     if (uDamageGlitch > 0.01) {
       float tear = hash12(vec2(floor(uv.y * 42.0), floor(uTime * 35.0))) - 0.5;
@@ -79,45 +81,35 @@ const FLIR_FRAGMENT_SHADER = `
     float blurStep = 1.0 + uZoomPulse * 3.8;
 
     vec3 colC = texture2D(tDiffuse, uv).rgb;
-    vec3 colN = texture2D(tDiffuse, uv + vec2(0.0, texel.y * 1.15 * blurStep)).rgb;
-    vec3 colS = texture2D(tDiffuse, uv - vec2(0.0, texel.y * 1.15 * blurStep)).rgb;
-    vec3 colE = texture2D(tDiffuse, uv + vec2(texel.x * 1.15 * blurStep, 0.0)).rgb;
-    vec3 colW = texture2D(tDiffuse, uv - vec2(texel.x * 1.15 * blurStep, 0.0)).rgb;
+    vec3 colN = texture2D(tDiffuse, uv + vec2(0.0, texel.y * 1.0 * blurStep)).rgb;
+    vec3 colS = texture2D(tDiffuse, uv - vec2(0.0, texel.y * 1.0 * blurStep)).rgb;
+    vec3 colE = texture2D(tDiffuse, uv + vec2(texel.x * 1.0 * blurStep, 0.0)).rgb;
+    vec3 colW = texture2D(tDiffuse, uv - vec2(texel.x * 1.0 * blurStep, 0.0)).rgb;
 
-    // ================= MODE EFFET JOUR (OPTIQUE COULEUR EO PHOTORÉALISTE ACES) =================
+    // ================= MODE EFFET JOUR (OPTIQUE HD CRISTALLINE ACES) =================
     if (uDayMode > 0.5) {
-      // Sur mobile éco-thermique, on évite les 2 lectures texture2D supplémentaires d'aberration chromatique
-      vec3 caCol = colC;
-      if (uMobileLite < 0.5) {
-        vec2 caOff = centered * (0.0022 * r2);
-        caCol = vec3(
-          texture2D(tDiffuse, clamp(uv + caOff, 0.0, 1.0)).r,
-          colC.g,
-          texture2D(tDiffuse, clamp(uv - caOff, 0.0, 1.0)).b
-        );
-      }
-      vec3 sharpRgb = clamp(caCol * 1.42 - (colN + colS + colE + colW) * 0.105, 0.0, 2.2);
+      // Filtre de netteté optique haute précision (CAS-style) : détache nettement chars, voitures, toits et arbres
+      vec3 sharpRgb = clamp(colC * 1.66 - (colN + colS + colE + colW) * 0.165, 0.0, 2.4);
       vec3 blurRgb = (colC + colN + colS + colE + colW) * 0.2;
-      vec3 dayCol = mix(sharpRgb, blurRgb, clamp(uZoomPulse * 0.8, 0.0, 0.8));
+      vec3 dayCol = mix(sharpRgb, blurRgb, clamp(uZoomPulse * 0.72, 0.0, 0.72));
 
       // Flash chaud d'explosion et de bouche bâbord (traité en HDR avant tone-mapping ACES)
       float muzzleGlow = uMuzzleFlash * smoothstep(0.55, 0.0, uv.x) * smoothstep(0.1, 0.95, 1.0 - uv.y * 0.55);
-      dayCol += vec3(1.15, 0.78, 0.34) * (muzzleGlow * 0.55 + uFlash * 0.52);
+      dayCol += vec3(1.18, 0.80, 0.36) * (muzzleGlow * 0.55 + uFlash * 0.54);
 
-      // Perspective atmosphérique légère (brume chaude d'altitude sur l'horizon supérieur)
-      float horizonHaze = smoothstep(0.58, 1.0, uv.y) * 0.09;
-      dayCol = mix(dayCol, vec3(0.76, 0.83, 0.88), horizonHaze);
+      // Perspective atmosphérique subtile à l'horizon (laisse la carte lumineuse et cristalline)
+      float horizonHaze = smoothstep(0.68, 1.0, uv.y) * 0.045;
+      dayCol = mix(dayCol, vec3(0.76, 0.85, 0.92), horizonHaze);
 
-      // Étalonnage photoréaliste ACES Filmic + chaleur solaire Sahel
-      dayCol = acesFilm(dayCol * 1.18);
-      dayCol *= vec3(1.03, 1.01, 0.97);
+      // Étalonnage photoréaliste ACES Filmic + éclat naturel des couleurs (océan, savane, forêts, toits)
+      dayCol = acesFilm(dayCol * 1.22);
+      float yLum = luma(dayCol);
+      dayCol = mix(vec3(yLum), dayCol, 1.14);
+      dayCol *= vec3(1.02, 1.01, 0.985);
 
-      // Léger grain capteur HD & vignettage d'objectif téléobjectif
-      float grain = (hash12(floor(gl_FragCoord.xy) + fract(uTime * 18.0) * 90.0) - 0.5) * (0.011 + (uZoomFactor - 1.0) * 0.004);
-      dayCol += grain;
-
-      float vig = smoothstep(1.08, 0.30, length(centered * vec2(1.12, 1.02)));
-      dayCol *= 0.88 + 0.12 * vig;
+      // Vignettage discret d'objectif optique (zéro bruit artificiel en plein jour pour une image nette HD !)
+      float vig = smoothstep(1.12, 0.34, length(centered * vec2(1.08, 1.02)));
+      dayCol *= 0.92 + 0.08 * vig;
 
       if (uSwitchPulse > 0.01 || uDamageGlitch > 0.01) {
         float pulse = max(uSwitchPulse, uDamageGlitch);
@@ -239,7 +231,7 @@ export class FlirRenderer {
         window.matchMedia?.('(pointer: coarse)')?.matches ||
         ('ontouchstart' in window && Math.min(window.innerWidth, window.innerHeight) <= 960))
     );
-    this.maxPixelRatio = this.isMobile ? 0.95 : 1.35;
+    this.maxPixelRatio = this.isMobile ? 1.50 : 1.50;
     this.dynamicScale = 1.0;
     this.elapsed = 0;
 
@@ -411,11 +403,11 @@ export class FlirRenderer {
 
   setQuality(quality = 'high') {
     if (this.isMobile) {
-      // Profils anti-chauffe mobile : limite le fillrate GPU tout en gardant un rendu net sur écran 6"
-      this.maxPixelRatio = quality === 'performance' ? 0.78 : quality === 'balanced' ? 0.95 : 1.12;
+      // Haute netteté HD sur mobile (1.50x par défaut = image nette, la chauffe étant contrôlée par le plafond 40 FPS)
+      this.maxPixelRatio = quality === 'performance' ? 1.15 : quality === 'balanced' ? 1.50 : 1.90;
       this.postMaterial.uniforms.uMobileLite.value = quality === 'high' ? 0.0 : 1.0;
     } else {
-      this.maxPixelRatio = quality === 'performance' ? 0.85 : quality === 'balanced' ? 1.05 : 1.35;
+      this.maxPixelRatio = quality === 'performance' ? 1.0 : quality === 'balanced' ? 1.25 : 1.55;
       this.postMaterial.uniforms.uMobileLite.value = quality === 'performance' ? 1.0 : 0.0;
     }
     this.renderer.shadowMap.enabled = quality !== 'performance';
