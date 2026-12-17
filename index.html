@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg" />
   <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="./dist/style.min.css?v=3c5bbe00" />
+  <link rel="stylesheet" href="./dist/style.min.css?v=60ac56c0" />
 </head>
 <body>
   <!-- Rendu 3D WebGL (Three.js + Shader FLIR AGC) -->
@@ -303,7 +303,7 @@
 
     <!-- Barre inférieure flottante : aperçu en direct des 5 biomes + capteur Jour/FLIR -->
     <footer class="title-bottombar">
-      <div class="title-build-tag">BUILD v3.3.0 · 3c5bbe00</div>
+      <div class="title-build-tag">BUILD v3.3.1 · 60ac56c0</div>
 
       <div class="title-live-dock">
         <div class="dock-group" role="radiogroup" aria-label="Aperçu des 5 biomes du Sénégal">
@@ -496,9 +496,9 @@
           <label class="setting-row">
             <span>Qualité Graphique WebGL</span>
             <select id="set-quality" class="setting-select">
-              <option value="high">Haute (HiDPI)</option>
-              <option value="balanced">Équilibrée</option>
-              <option value="performance">Performance (Mobile 60 FPS)</option>
+              <option value="high">Haute (PC HiDPI / 45 FPS Mobile)</option>
+              <option value="balanced">Équilibrée (Anti-Chauffe 40 FPS Mobile)</option>
+              <option value="performance">Éco Batterie / Frais (30 FPS · Sans ombres)</option>
             </select>
           </label>
           <label class="setting-check">
@@ -593,6 +593,6 @@
     </div>
   </section>
 
-  <script type="module" src="./dist/app.min.js?v=3c5bbe00"></script>
+  <script type="module" src="./dist/app.min.js?v=60ac56c0"></script>
 </body>
 </html>

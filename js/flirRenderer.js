@@ -26,6 +26,7 @@ const FLIR_FRAGMENT_SHADER = `
   uniform float uZoomFactor;   // 1, 2 ou 4
   uniform float uDamageGlitch; // Interférence vidéo si impact SAM sur le gunship
   uniform float uPalette;      // 0 = FLIR classique, 1 = Phosphore vert, 2 = Ambre tactique
+  uniform float uMobileLite;   // 1.0 = Mode éco-thermique mobile (bande passante texture réduite ~45 %)
 
   varying vec2 vUv;
 
@@ -85,13 +86,16 @@ const FLIR_FRAGMENT_SHADER = `
 
     // ================= MODE EFFET JOUR (OPTIQUE COULEUR EO PHOTORÉALISTE ACES) =================
     if (uDayMode > 0.5) {
-      // Micro-aberration chromatique d'objectif téléobjectif MX-20 en bord d'écran
-      vec2 caOff = centered * (0.0022 * r2);
-      vec3 caCol = vec3(
-        texture2D(tDiffuse, clamp(uv + caOff, 0.0, 1.0)).r,
-        colC.g,
-        texture2D(tDiffuse, clamp(uv - caOff, 0.0, 1.0)).b
-      );
+      // Sur mobile éco-thermique, on évite les 2 lectures texture2D supplémentaires d'aberration chromatique
+      vec3 caCol = colC;
+      if (uMobileLite < 0.5) {
+        vec2 caOff = centered * (0.0022 * r2);
+        caCol = vec3(
+          texture2D(tDiffuse, clamp(uv + caOff, 0.0, 1.0)).r,
+          colC.g,
+          texture2D(tDiffuse, clamp(uv - caOff, 0.0, 1.0)).b
+        );
+      }
       vec3 sharpRgb = clamp(caCol * 1.42 - (colN + colS + colE + colW) * 0.105, 0.0, 2.2);
       vec3 blurRgb = (colC + colN + colS + colE + colW) * 0.2;
       vec3 dayCol = mix(sharpRgb, blurRgb, clamp(uZoomPulse * 0.8, 0.0, 0.8));
@@ -137,23 +141,31 @@ const FLIR_FRAGMENT_SHADER = `
     float blurred = (lumC + lumN + lumS + lumE + lumW) * 0.2;
     float baseLum = mix(sharpened, blurred, clamp(uZoomPulse * 0.85, 0.0, 0.85));
 
-    // Halo de bloom thermique sur les signatures très chaudes (balises IR, moteurs, soldats, explosions)
+    // Halo de bloom thermique sur les signatures très chaudes (4 taps sur mobile éco-thermique, 8 sur PC)
     float bloom = 0.0;
-    vec2 offsets[8];
-    offsets[0] = vec2( 2.2,  0.0);
-    offsets[1] = vec2(-2.2,  0.0);
-    offsets[2] = vec2( 0.0,  2.2);
-    offsets[3] = vec2( 0.0, -2.2);
-    offsets[4] = vec2( 5.0,  5.0);
-    offsets[5] = vec2(-5.0,  5.0);
-    offsets[6] = vec2( 5.0, -5.0);
-    offsets[7] = vec2(-5.0, -5.0);
+    if (uMobileLite > 0.5) {
+      bloom += smoothstep(0.60, 1.0, luma(texture2D(tDiffuse, uv + vec2( 3.2,  3.2) * texel).rgb));
+      bloom += smoothstep(0.60, 1.0, luma(texture2D(tDiffuse, uv + vec2(-3.2,  3.2) * texel).rgb));
+      bloom += smoothstep(0.60, 1.0, luma(texture2D(tDiffuse, uv + vec2( 3.2, -3.2) * texel).rgb));
+      bloom += smoothstep(0.60, 1.0, luma(texture2D(tDiffuse, uv + vec2(-3.2, -3.2) * texel).rgb));
+      bloom *= 0.24;
+    } else {
+      vec2 offsets[8];
+      offsets[0] = vec2( 2.2,  0.0);
+      offsets[1] = vec2(-2.2,  0.0);
+      offsets[2] = vec2( 0.0,  2.2);
+      offsets[3] = vec2( 0.0, -2.2);
+      offsets[4] = vec2( 5.0,  5.0);
+      offsets[5] = vec2(-5.0,  5.0);
+      offsets[6] = vec2( 5.0, -5.0);
+      offsets[7] = vec2(-5.0, -5.0);
 
-    for (int i = 0; i < 8; i++) {
-      float s = luma(texture2D(tDiffuse, uv + offsets[i] * texel).rgb);
-      bloom += smoothstep(0.60, 1.0, s);
+      for (int i = 0; i < 8; i++) {
+        float s = luma(texture2D(tDiffuse, uv + offsets[i] * texel).rgb);
+        bloom += smoothstep(0.60, 1.0, s);
+      }
+      bloom *= 0.125;
     }
-    bloom *= 0.125;
 
     // Auto-Gain Control (AGC) authentique : un tir 105mm/explosion assombrit fortement le décor froid
     // pendant que la boule de feu et la fumée chaude restent blanches incandescentes !
@@ -221,27 +233,35 @@ export class FlirRenderer {
     this.switchPulse = 0;
     this.zoomPulse = 0;
     this.damageGlitch = 0;
-    this.maxPixelRatio = 1.35;
+    this.isMobile = Boolean(
+      typeof window !== 'undefined' &&
+      (window.Capacitor?.isNativePlatform?.() ||
+        window.matchMedia?.('(pointer: coarse)')?.matches ||
+        ('ontouchstart' in window && Math.min(window.innerWidth, window.innerHeight) <= 960))
+    );
+    this.maxPixelRatio = this.isMobile ? 0.95 : 1.35;
     this.dynamicScale = 1.0;
     this.elapsed = 0;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: false,
-      powerPreference: 'high-performance',
+      // Sur mobile, 'default' évite de forcer le gouverneur GPU en mode turbo permanent (anti-chauffe !)
+      powerPreference: this.isMobile ? 'default' : 'high-performance',
       alpha: false,
     });
     this.renderer.setClearColor(0x9dc2dc, 1);
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Sur mobile, PCFShadowMap évite le flou 9-tap PCFSoftShadowMap très gourmand sur GPU Adreno/Mali
+    this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
     // Environnement HDR procédural IBL (PMREM) : reflets ciel/soleil/désert réalistes sur tous les matériaux PBR
     this.dayEnvMap = this.createProceduralDayEnvMap();
 
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.35);
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
 
@@ -278,6 +298,7 @@ export class FlirRenderer {
         uZoomFactor: { value: 1.0 },
         uDamageGlitch: { value: 0.0 },
         uPalette: { value: 0.0 },
+        uMobileLite: { value: this.isMobile ? 1.0 : 0.0 },
       },
     });
 
@@ -389,7 +410,14 @@ export class FlirRenderer {
   }
 
   setQuality(quality = 'high') {
-    this.maxPixelRatio = quality === 'performance' ? 0.85 : quality === 'balanced' ? 1.05 : 1.35;
+    if (this.isMobile) {
+      // Profils anti-chauffe mobile : limite le fillrate GPU tout en gardant un rendu net sur écran 6"
+      this.maxPixelRatio = quality === 'performance' ? 0.78 : quality === 'balanced' ? 0.95 : 1.12;
+      this.postMaterial.uniforms.uMobileLite.value = quality === 'high' ? 0.0 : 1.0;
+    } else {
+      this.maxPixelRatio = quality === 'performance' ? 0.85 : quality === 'balanced' ? 1.05 : 1.35;
+      this.postMaterial.uniforms.uMobileLite.value = quality === 'performance' ? 1.0 : 0.0;
+    }
     this.renderer.shadowMap.enabled = quality !== 'performance';
     this.resize(window.innerWidth, window.innerHeight);
   }

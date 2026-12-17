@@ -50,6 +50,9 @@ export class GunshipGame {
 
     // Orchestrateur TypeScript Strict v3.0 : pas fixe 120 Hz + DRS + Gamepad API + WebWorker/WASM Data Bridge
     const isMobileHost = Boolean(this.storage?.isNativeApp || this.controls?.isTouchDevice);
+    this.isMobileHost = isMobileHost;
+    this._qualityTier = isMobileHost ? 'balanced' : 'high';
+    this._pauseIdleAccum = 0;
     this.engine = new EngineOrchestrator(this.entities, this.world, isMobileHost);
     this._gamepadFiring = false;
     this._gamepadConnected = false;
@@ -151,9 +154,11 @@ export class GunshipGame {
     if (!settings) return;
     this.audio.applySettings(settings);
     this.flir.setPalette(settings.flirPalette || 'classic');
-    this.flir.setQuality(settings.quality || 'high');
-    this.engine?.setQualityTier(settings.quality || 'high');
-    this.world.setShadowQuality?.(settings.quality || 'high');
+    const q = settings.quality || (this.isMobileHost ? 'balanced' : 'high');
+    this._qualityTier = q;
+    this.flir.setQuality(q);
+    this.engine?.setQualityTier(q);
+    this.world.setShadowQuality?.(q, this.isMobileHost);
     if (settings.visualMode) {
       this.setVisualMode(settings.visualMode, false);
     }
@@ -1006,7 +1011,30 @@ export class GunshipGame {
   loop(now) {
     this._raf = requestAnimationFrame((ts) => this.loop(ts));
 
-    const rawDt = (now - this.lastFrameTime) / 1000;
+    // Zéro consommation GPU/CPU si l'application ou l'onglet est en arrière-plan
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.lastFrameTime = now;
+      return;
+    }
+
+    const rawMs = now - this.lastFrameTime;
+
+    // Plafond FPS thermique intelligent sur mobile (évite de brûler la batterie à 90/120 Hz)
+    if (this.state === 'PAUSED' || this.state === 'ENDED') {
+      if (rawMs < 450) return; // ~2 FPS max en pause / fin de mission (zéro chauffe !)
+    } else if (this.isMobileHost) {
+      const targetMinMs =
+        this.state === 'ATTRACT'
+          ? 41.5 // 24 FPS sur l'écran titre / menus / armurerie
+          : this._qualityTier === 'performance'
+          ? 33.0 // 30 FPS ultra-frais (Éco Batterie)
+          : this._qualityTier === 'balanced'
+          ? 24.5 // 40 FPS fluide & anti-chauffe par défaut sur mobile
+          : 21.8; // 45 FPS en mode Haute sur mobile
+      if (rawMs < targetMinMs) return;
+    }
+
+    const rawDt = rawMs / 1000;
     this.lastFrameTime = now;
     const frameDt = Math.min(0.05, Math.max(0.001, rawDt));
     this.fpsSmoothed = this.fpsSmoothed * 0.92 + (1 / frameDt) * 0.08;
@@ -1095,10 +1123,9 @@ export class GunshipGame {
         }
       }
 
-      // Contrôles & projection 3D
+      // Contrôles & caméra orbitale
       this.controls.update(dt, this.orbitalCamera);
       const reticleNdc = this.controls.getReticleNdc();
-      this.orbitalCamera.screenToGround(reticleNdc.x, reticleNdc.y, this.aimGroundPoint);
 
       if (this.mission.type === 'convoy') {
         const center = this.entities.getPrimaryAllyPosition();
@@ -1184,8 +1211,7 @@ export class GunshipGame {
         this.rwrBeepTimer = 0;
       }
 
-      // Mise à jour Monde, Entités & Armes à 120 Hz déterministe
-      this.world.update(dt);
+      // Mise à jour Entités & Armes à 120 Hz déterministe (les décors visuels world.update tournent 1x/frame)
       lastEntityStatus = this.entities.update(dt, {
         world: this.world,
         aircraftPos: this.orbitalCamera.aircraftPos,
@@ -1224,6 +1250,10 @@ export class GunshipGame {
       this.weapons.update(dt, this.aimGroundPoint);
       this.updateFcoSpotter(dt);
     });
+
+    // Mise à jour des animations visuelles du monde (nuages, trafic, troupeaux, eau, fumées) 1 fois par frame rendu
+    // (évite d'uploader les InstancedMesh 120 fois/sec sur le GPU mobile !)
+    this.world.update(frameDt);
 
     // Synchronisation asynchrone vers le Web Worker WebAssembly (balistique / LOS / scores de menace)
     const activeW = this.weapons.getActiveState();

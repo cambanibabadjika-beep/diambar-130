@@ -51,6 +51,7 @@ export class WeaponSystem {
     this.geoTracer = new THREE.CylinderGeometry(0.16, 0.48, 1, 6);
     this.geoTracer.rotateX(Math.PI / 2);
 
+    this.maxParticles = this.flir?.isMobile ? 140 : 340;
     this.shotsFired = 0;
     this.shotsHit = 0;
     this.aimAssistStrength = 0.72;
@@ -70,6 +71,7 @@ export class WeaponSystem {
   reset(upgrades = DEFAULT_UPGRADES) {
     this.upgrades = { ...DEFAULT_UPGRADES, ...upgrades };
     this.activeWeaponId = '25mm';
+    this.maxParticles = this.flir?.isMobile ? 140 : 340;
     this.shotsFired = 0;
     this.shotsHit = 0;
 
@@ -413,7 +415,7 @@ export class WeaponSystem {
    * Utilitaire réutilisable pour poussière de véhicules, fumée d'épaves ou souffle RPG
    */
   spawnSmokePuff(x, y, z, startScale = 1.4, endScale = 4.2, heat = 0.55, maxAge = 1.6, vx = 0, vy = 3.2, vz = 0) {
-    if (this.particles.length > 310) return;
+    if (this.particles.length >= Math.floor(this.maxParticles * 0.9)) return;
     const mat = makeHotMaterial(heat, { transparent: true, opacity: 0.58, depthWrite: false });
     const mesh = new THREE.Mesh(this.geoSphere, mat);
     mesh.position.set(x, y, z);
@@ -651,7 +653,7 @@ export class WeaponSystem {
       this.flir.triggerFlash(0.06);
     }
 
-    while (this.particles.length > 340) {
+    while (this.particles.length > this.maxParticles) {
       const oldest = this.particles.shift();
       this.group.remove(oldest.mesh);
       this.disposeMaterial(oldest.mat);

@@ -405,12 +405,20 @@ export class TacticalWorld {
   }
 
 
-  setShadowQuality(quality = 'high') {
+  setShadowQuality(quality = 'high', isMobile = false) {
+    this._isMobileShadow = Boolean(isMobile);
     if (quality === 'performance') {
       this.dirLight.castShadow = false;
     } else {
       this.dirLight.castShadow = true;
-      const sz = quality === 'balanced' ? 1024 : 2048;
+      // Sur mobile, 512 px en Équilibré (4x moins de texels d'ombre) et 1024 px en Élevé
+      const sz = isMobile
+        ? quality === 'balanced'
+          ? 512
+          : 1024
+        : quality === 'balanced'
+        ? 1024
+        : 2048;
       if (this.dirLight.shadow.mapSize.width !== sz) {
         this.dirLight.shadow.mapSize.set(sz, sz);
         if (this.dirLight.shadow.map) {
@@ -418,7 +426,7 @@ export class TacticalWorld {
           this.dirLight.shadow.map = null;
         }
       }
-      this.shadowHalfExtent = quality === 'balanced' ? 200 : 260;
+      this.shadowHalfExtent = isMobile ? (quality === 'balanced' ? 175 : 210) : quality === 'balanced' ? 200 : 260;
       const cam = this.dirLight.shadow.camera;
       cam.left = -this.shadowHalfExtent;
       cam.right = this.shadowHalfExtent;
@@ -438,7 +446,8 @@ export class TacticalWorld {
     const light = this.dirLight;
     if (!light || !light.castShadow) return;
     const mapSize = light.shadow.mapSize.width || 2048;
-    const snap = Math.max(0.05, (this.shadowHalfExtent * 2) / mapSize);
+    const baseSnap = Math.max(0.05, (this.shadowHalfExtent * 2) / mapSize);
+    const snap = this._isMobileShadow ? Math.max(2.0, baseSnap * 3) : baseSnap;
     const qx = Math.round(focusX / snap) * snap;
     const qz = Math.round(focusZ / snap) * snap;
     if (qx === this._shadowFocusX && qz === this._shadowFocusZ) return;

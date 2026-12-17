@@ -23,17 +23,17 @@ export class DynamicResolutionController {
   public setTier(tier: QualityTier): void {
     this.tier = tier;
     if (tier === 'performance') {
-      this.minScale = 0.60;
-      this.maxScale = 0.88;
-      this.targetFps = this.isMobile ? 45 : 60;
+      this.minScale = 0.58;
+      this.maxScale = this.isMobile ? 0.82 : 0.88;
+      this.targetFps = this.isMobile ? 30 : 60;
     } else if (tier === 'balanced') {
-      this.minScale = 0.68;
-      this.maxScale = 1.0;
-      this.targetFps = this.isMobile ? 48 : 60;
+      this.minScale = 0.64;
+      this.maxScale = this.isMobile ? 0.94 : 1.0;
+      this.targetFps = this.isMobile ? 38 : 60;
     } else {
       this.minScale = 0.76;
       this.maxScale = 1.0;
-      this.targetFps = 60;
+      this.targetFps = this.isMobile ? 45 : 60;
     }
     this.scale = Math.max(this.minScale, Math.min(this.maxScale, this.scale));
   }

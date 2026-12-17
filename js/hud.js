@@ -10,6 +10,14 @@ export class TacticalHUD {
     this.root = document.getElementById('hud-layer');
     this.elTopBar = document.querySelector?.('.hud-top-bar') || null;
     this._lastTopBarBottom = 0;
+    this._layoutCheckAccum = 1;
+    this._radarAccum = 1;
+    this.isMobileHud = Boolean(
+      typeof window !== 'undefined' &&
+      (window.Capacitor?.isNativePlatform?.() ||
+        window.matchMedia?.('(pointer: coarse)')?.matches ||
+        ('ontouchstart' in window && Math.min(window.innerWidth, window.innerHeight) <= 960))
+    );
     this.canvas = document.getElementById('hud-canvas');
     this.ctx = this.canvas.getContext('2d');
 
@@ -83,12 +91,15 @@ export class TacticalHUD {
   resize(w, h) {
     this.width = Math.max(1, w);
     this.height = Math.max(1, h);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Sur mobile, plafonne le DPR du canvas 2D HUD à 1.25 (2,5x moins de pixels à redessiner par frame)
+    const maxHudDpr = this.isMobileHud || this.width <= 960 ? 1.25 : 2;
+    this.dpr = Math.min(window.devicePixelRatio || 1, maxHudDpr);
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this._layoutCheckAccum = 1;
   }
 
   setVisible(visible) {
@@ -445,9 +456,13 @@ export class TacticalHUD {
       }
     }
 
-    // Rendu du Radar Tactique Cliquable (si visible)
+    // Rendu du Radar Tactique Cliquable (limité à 15 FPS pour économiser CPU/batterie)
     if (this.radarVisible && this.radarCtx) {
-      this.renderTacticalRadar({ camera, entities, world, aimGroundPoint, spottedTarget, isBhot, isDay });
+      this._radarAccum = (this._radarAccum || 0) + dt;
+      if (this._radarAccum >= 0.066) {
+        this._radarAccum = 0;
+        this.renderTacticalRadar({ camera, entities, world, aimGroundPoint, spottedTarget, isBhot, isDay });
+      }
     }
 
     if (this.bannerTimer > 0) {
@@ -475,15 +490,18 @@ export class TacticalHUD {
     const inkAlly = isBhot ? 'rgba(12, 110, 68, 0.95)' : 'rgba(92, 255, 168, 0.98)';
 
     ctx.save();
-    if (isDay) {
+    // Évite ctx.shadowBlur logiciel très coûteux en CPU sur WebView Android
+    if (isDay && !this.isMobileHud && !isTouch) {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
       ctx.shadowBlur = 3;
     }
     ctx.font = '600 11px "Consolas", "Courier New", monospace';
 
-    // Mesure dynamique du bandeau haut (.hud-top-bar) pour empêcher TOUT chevauchement sur mobile
-    let topBarBottom = 72;
-    if (this.elTopBar) {
+    // Mesure dynamique (throttlée à ~3 Hz) du bandeau haut pour éviter le layout thrashing
+    let topBarBottom = this._lastTopBarBottom || 72;
+    this._layoutCheckAccum = (this._layoutCheckAccum || 0) + dt;
+    if (this.elTopBar && this._layoutCheckAccum >= 0.35) {
+      this._layoutCheckAccum = 0;
       const rect = this.elTopBar.getBoundingClientRect();
       if (rect && rect.bottom > 10) {
         topBarBottom = Math.ceil(rect.bottom);
