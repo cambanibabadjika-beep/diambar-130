@@ -32,6 +32,9 @@ import {
   createDayOceanTexture,
   createDayDamFoamTexture,
   applyTerrainDetailShader,
+  createNormalMapFromTexture,
+  createCraterTexture,
+  createTrackMarkTexture,
 } from './worldTextures.js';
 
 // Le monde est découpé en modules (voir js/world/). Cette classe reste la façade :
@@ -79,6 +82,7 @@ export class TacticalWorld {
     this.patrolBoats = [];
     this.pivotArms = [];
     this.craters = [];
+    this.trackMarks = [];
     this.strobeLights = [];
     this.beaconLights = [];
     this.approachLights = [];
@@ -206,6 +210,15 @@ export class TacticalWorld {
     this.dayOceanTexture = createDayOceanTexture();
     this.dayDamFoamTexture = createDayDamFoamTexture();
 
+    // Palier 1 Photoréalisme : vraies Normal Maps tangent-space PBR (Sobel) + cratère HD + empreintes chenilles
+    this.wallNormalMap = createNormalMapFromTexture(this.dayWallOchre, 2.8);
+    this.roofNormalMap = createNormalMapFromTexture(this.dayRoofTile, 3.0);
+    this.metalNormalMap = createNormalMapFromTexture(this.dayMetalTexture, 3.1);
+    this.concreteNormalMap = createNormalMapFromTexture(this.dayConcreteTexture, 2.2);
+    this.asphaltNormalMap = createNormalMapFromTexture(this.dayAsphaltTexture, 2.4);
+    this.craterTexture = createCraterTexture();
+    this.trackMarkTexture = createTrackMarkTexture();
+
     this.sharedTextures = new Set([
       this.groundTexture, this.asphaltTexture, this.runwayTexture, this.concreteTexture,
       this.wallTexture, this.roofTexture, this.metalTexture, this.riverTexture,
@@ -216,29 +229,31 @@ export class TacticalWorld {
       this.dayWallOchre, this.dayWallDakar, this.dayWallTerracotta,
       this.dayRoofTerrace, this.dayRoofTile,
       this.dayMetalTexture, this.dayRiverTexture, this.dayOceanTexture, this.dayDamFoamTexture,
-    ]);
+      this.wallNormalMap, this.roofNormalMap, this.metalNormalMap,
+      this.concreteNormalMap, this.asphaltNormalMap, this.craterTexture, this.trackMarkTexture,
+    ].filter(Boolean));
 
-    // Matériaux partagés PBR (bumpMap + roughness + metalness) à double style Jour / FLIR
+    // Matériaux partagés PBR (véritables normalMap + roughness + metalness) à double style Jour / FLIR
     this.matWallOchre = tagDayStyle(
-      makeThermalMaterial(0.52, { map: this.wallTexture, bumpMap: this.wallTexture, bumpScale: 0.30, roughness: 0.74, metalness: 0.06 }),
+      makeThermalMaterial(0.52, { map: this.wallTexture, normalMap: this.wallNormalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.74, metalness: 0.06 }),
       0xf2e4ce, 0x0c0a07, this.wallTexture, this.dayWallOchre
     );
     this.matWallDakar = tagDayStyle(
-      makeThermalMaterial(0.54, { map: this.wallTexture, bumpMap: this.wallTexture, bumpScale: 0.26, roughness: 0.38, metalness: 0.28 }),
+      makeThermalMaterial(0.54, { map: this.wallTexture, normalMap: this.wallNormalMap, normalScale: new THREE.Vector2(1.0, 1.0), roughness: 0.36, metalness: 0.30 }),
       0xf4f4f0, 0x0a0d10, this.wallTexture, this.dayWallDakar
     );
     this.matWallTerracotta = tagDayStyle(
-      makeThermalMaterial(0.50, { map: this.wallTexture, bumpMap: this.wallTexture, bumpScale: 0.32, roughness: 0.76, metalness: 0.05 }),
+      makeThermalMaterial(0.50, { map: this.wallTexture, normalMap: this.wallNormalMap, normalScale: new THREE.Vector2(1.25, 1.25), roughness: 0.76, metalness: 0.05 }),
       0xe6c3a0, 0x0e0805, this.wallTexture, this.dayWallTerracotta
     );
     this.matBuildingWall = this.matWallOchre;
 
     this.matRoofTerrace = tagDayStyle(
-      makeThermalMaterial(0.54, { map: this.roofTexture, bumpMap: this.roofTexture, bumpScale: 0.24, roughness: 0.78, metalness: 0.06 }),
+      makeThermalMaterial(0.54, { map: this.roofTexture, normalMap: this.concreteNormalMap, normalScale: new THREE.Vector2(0.95, 0.95), roughness: 0.78, metalness: 0.06 }),
       0xdfcfb9, 0x0a0806, this.roofTexture, this.dayRoofTerrace
     );
     this.matRoofTile = tagDayStyle(
-      makeThermalMaterial(0.50, { map: this.roofTexture, bumpMap: this.roofTexture, bumpScale: 0.34, roughness: 0.66, metalness: 0.08 }),
+      makeThermalMaterial(0.50, { map: this.roofTexture, normalMap: this.roofNormalMap, normalScale: new THREE.Vector2(1.35, 1.35), roughness: 0.64, metalness: 0.08 }),
       0xd87c54, 0x0c0503, this.roofTexture, this.dayRoofTile
     );
     this.matBuildingRoof = this.matRoofTerrace;
@@ -249,23 +264,23 @@ export class TacticalWorld {
     this.matRoofGear = tagDayStyle(makeThermalMaterial(0.62, { roughness: 0.34, metalness: 0.68 }), 0xb8c2c8, 0x040608);
 
     this.matMetalCorrugated = tagDayStyle(
-      makeThermalMaterial(0.56, { map: this.metalTexture, bumpMap: this.metalTexture, bumpScale: 0.40, roughness: 0.32, metalness: 0.66 }),
+      makeThermalMaterial(0.56, { map: this.metalTexture, normalMap: this.metalNormalMap, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.30, metalness: 0.68 }),
       0xc7d0d6, 0x080a0c, this.metalTexture, this.dayMetalTexture
     );
     this.matMetalDark = tagDayStyle(
-      makeThermalMaterial(0.42, { map: this.metalTexture, bumpMap: this.metalTexture, bumpScale: 0.36, roughness: 0.36, metalness: 0.60 }),
+      makeThermalMaterial(0.42, { map: this.metalTexture, normalMap: this.metalNormalMap, normalScale: new THREE.Vector2(1.25, 1.25), roughness: 0.34, metalness: 0.62 }),
       0x6b7768, 0x050705, this.metalTexture, this.dayMetalTexture
     );
     this.matConcrete = tagDayStyle(
-      makeThermalMaterial(0.44, { map: this.concreteTexture, bumpMap: this.concreteTexture, bumpScale: 0.24, roughness: 0.78, metalness: 0.04 }),
+      makeThermalMaterial(0.44, { map: this.concreteTexture, normalMap: this.concreteNormalMap, normalScale: new THREE.Vector2(1.0, 1.0), roughness: 0.78, metalness: 0.04 }),
       0xd5cec0, 0x080706, this.concreteTexture, this.dayConcreteTexture
     );
     this.matRunway = tagDayStyle(
-      makeThermalMaterial(0.52, { map: this.runwayTexture, bumpMap: this.runwayTexture, bumpScale: 0.16, roughness: 0.62, metalness: 0.08 }),
+      makeThermalMaterial(0.52, { map: this.runwayTexture, normalMap: this.asphaltNormalMap, normalScale: new THREE.Vector2(0.85, 0.85), roughness: 0.60, metalness: 0.08 }),
       0xdad6ce, 0x070707, this.runwayTexture, this.dayRunwayTexture
     );
     this.matAsphalt = tagDayStyle(
-      makeThermalMaterial(0.50, { map: this.asphaltTexture, bumpMap: this.asphaltTexture, bumpScale: 0.18, roughness: 0.54, metalness: 0.08 }),
+      makeThermalMaterial(0.50, { map: this.asphaltTexture, normalMap: this.asphaltNormalMap, normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.52, metalness: 0.08 }),
       0xced2d6, 0x060708, this.asphaltTexture, this.dayAsphaltTexture
     );
 
@@ -306,6 +321,7 @@ export class TacticalWorld {
         mat.roughness = mat.userData.dayRoughness ?? 0.78;
         mat.metalness = mat.userData.dayMetalness ?? 0.08;
         mat.envMapIntensity = mat.userData.dayEnvIntensity ?? 0.95;
+        if (mat.normalMap && mat.normalScale) mat.normalScale.set(1.2, 1.2);
       }
       if (mat.userData.dayMap && mat.map !== mat.userData.dayMap) {
         mat.map = mat.userData.dayMap;
@@ -318,6 +334,7 @@ export class TacticalWorld {
         mat.roughness = 0.96;
         mat.metalness = 0.0;
         mat.envMapIntensity = 0.0;
+        if (mat.normalMap && mat.normalScale) mat.normalScale.set(0.32, 0.32);
       }
       if (mat.userData.flirMap && mat.map !== mat.userData.flirMap) {
         mat.map = mat.userData.flirMap;
@@ -503,6 +520,7 @@ export class TacticalWorld {
     this.patrolBoats = [];
     this.pivotArms = [];
     this.craters = [];
+    this.trackMarks = [];
     this.strobeLights = [];
     this.beaconLights = [];
     this.approachLights = [];
@@ -1011,6 +1029,22 @@ export class TacticalWorld {
         this.group.remove(c.group);
         this.disposeSubtree(c.group);
         this.craters.splice(i, 1);
+      }
+    }
+
+    // Estompage progressif des traces de chenilles / pneus blindés au sol
+    if (this.trackMarks && this.trackMarks.length > 0) {
+      for (let i = this.trackMarks.length - 1; i >= 0; i--) {
+        const tm = this.trackMarks[i];
+        tm.age += dt;
+        if (tm.age >= tm.maxAge) {
+          this.group.remove(tm.mesh);
+          tm.mat.dispose?.();
+          this.trackMarks.splice(i, 1);
+        } else if (tm.age > tm.maxAge * 0.65) {
+          const fade = 1 - (tm.age - tm.maxAge * 0.65) / (tm.maxAge * 0.35);
+          tm.mat.opacity = 0.45 * fade;
+        }
       }
     }
   }

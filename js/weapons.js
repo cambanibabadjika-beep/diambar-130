@@ -5,6 +5,11 @@
 import * as THREE from '../assets/vendor/three.module.js';
 import { WEAPON_ORDER, getUpgradedWeaponStats, getSystemStats, DEFAULT_UPGRADES } from './config.js';
 import { makeHotMaterial } from './world.js';
+import {
+  createFireballSpriteTexture,
+  createExplosionSmokeTexture,
+  createBlastFlashTexture,
+} from './worldTextures.js';
 
 export class WeaponSystem {
   constructor(scene, audio, camera, flirRenderer, world, entities) {
@@ -51,6 +56,11 @@ export class WeaponSystem {
     this.geoThinRing = new THREE.RingGeometry(0.90, 1.0, 44);
     this.geoTracer = new THREE.CylinderGeometry(0.16, 0.48, 1, 6);
     this.geoTracer.rotateX(Math.PI / 2);
+
+    // Sprites volumétriques Palier 1 (2 triangles par particule vs 112 pour une sphère -> 56x plus léger + rendu cinéma !)
+    this.texFireball = createFireballSpriteTexture();
+    this.texSmoke = createExplosionSmokeTexture();
+    this.texFlash = createBlastFlashTexture();
 
     // Lumière dynamique recyclée d'explosion : éclaire brièvement les bâtiments, routes et chars autour de l'impact
     this.blastLight = new THREE.PointLight(0xffaa44, 0, 140, 1.45);
@@ -421,26 +431,36 @@ export class WeaponSystem {
   }
 
   /**
-   * Utilitaire réutilisable pour poussière de véhicules, fumée d'épaves ou souffle RPG
+   * Utilitaire réutilisable pour poussière de véhicules, fumée d'épaves ou souffle RPG (Sprite volumétrique doux)
    */
   spawnSmokePuff(x, y, z, startScale = 1.4, endScale = 4.2, heat = 0.55, maxAge = 1.6, vx = 0, vy = 3.2, vz = 0) {
     if (this.particles.length >= Math.floor(this.maxParticles * 0.9)) return;
-    const mat = makeHotMaterial(heat, { transparent: true, opacity: 0.58, depthWrite: false });
-    const mesh = new THREE.Mesh(this.geoSphere, mat);
+    const mat = new THREE.SpriteMaterial({
+      map: this.texSmoke || null,
+      color: new THREE.Color(heat, heat, heat),
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      rotation: Math.random() * Math.PI * 2,
+    });
+    const mesh = new THREE.Sprite(mat);
     mesh.position.set(x, y, z);
-    mesh.scale.setScalar(startScale);
+    mesh.scale.setScalar(startScale * 2.2);
     this.group.add(mesh);
 
     this.particles.push({
       mesh,
       mat,
+      isSprite: true,
+      kind: 'smoke',
       vx: vx + 1.8, // léger vent dominant sur la vallée
       vy,
       vz: vz + 0.4,
+      rotSpeed: (Math.random() - 0.5) * 0.9,
       age: 0,
       maxAge,
-      startScale,
-      endScale,
+      startScale: startScale * 2.2,
+      endScale: endScale * 2.4,
       startHeat: heat,
       endHeat: 0.22,
       gravity: -0.25,
@@ -523,25 +543,32 @@ export class WeaponSystem {
         maxRadius: splashRadius * (is105 ? 0.88 : 0.65),
       });
 
-      // Dôme flash aveuglant initial + deuxième onde poussiéreuse lourde pour le 105 mm & GBU-39
+      // Flash optique aveuglant (Sprite AdditiveBlending) + deuxième onde poussiéreuse lourde pour 105 mm & GBU-39
       if (is105) {
-        const flashMat = makeHotMaterial(1.0, { transparent: true, opacity: 0.96, depthWrite: false });
-        flashMat.color.setHex(0xfffbe6);
-        const flashDome = new THREE.Mesh(this.geoSphere, flashMat);
-        flashDome.position.set(x, 1.4, z);
-        flashDome.scale.setScalar(4.0);
+        const flashMat = new THREE.SpriteMaterial({
+          map: this.texFlash || null,
+          color: 0xfff8dc,
+          transparent: true,
+          opacity: 0.98,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const flashDome = new THREE.Sprite(flashMat);
+        flashDome.position.set(x, 4.5, z);
+        flashDome.scale.setScalar(14);
         this.group.add(flashDome);
         this.particles.push({
           mesh: flashDome,
           mat: flashMat,
+          isSprite: true,
           kind: 'flash',
           vx: 0,
-          vy: 2.2,
+          vy: 3.0,
           vz: 0,
           age: 0,
-          maxAge: 0.24,
-          startScale: 4.5,
-          endScale: splashRadius * 0.82,
+          maxAge: 0.28,
+          startScale: 14,
+          endScale: splashRadius * 2.1,
           startHeat: 1.0,
           endHeat: 0.85,
           gravity: 0,
@@ -591,64 +618,83 @@ export class WeaponSystem {
       });
     }
 
-    // 2. Colonne de feu & boule de feu multi-noyaux (blanc-or -> orange vif -> braise rouge sombre)
+    // 2. Boule de feu volumétrique turbulente (Sprites texturés AdditiveBlending — 56x plus légers & réalistes !)
     const coreCount = is105 ? (lite ? 5 : 8) : is40 ? (lite ? 3 : 4) : 1;
     for (let i = 0; i < coreCount; i++) {
-      const mat = makeHotMaterial(1.0, { transparent: true, opacity: 0.98 });
-      const mesh = new THREE.Mesh(this.geoSphere, mat);
-      const r0 = isGbu ? 5.6 + i * 1.8 : is105 ? 4.4 + i * 1.5 : is40 ? 2.4 + i * 0.55 : 1.28;
+      const mat = new THREE.SpriteMaterial({
+        map: this.texFireball || null,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        rotation: Math.random() * Math.PI * 2,
+      });
+      const mesh = new THREE.Sprite(mat);
+      const r0 = (isGbu ? 13 + i * 3.8 : is105 ? 10.5 + i * 3.2 : is40 ? 6.2 + i * 1.4 : 3.4);
       mesh.position.set(
-        x + (Math.random() - 0.5) * r0 * 0.68,
-        r0 * 0.52 + i * (is105 ? 2.4 : 0.7),
-        z + (Math.random() - 0.5) * r0 * 0.68
+        x + (Math.random() - 0.5) * r0 * 0.42,
+        r0 * 0.35 + i * (is105 ? 2.8 : 0.9),
+        z + (Math.random() - 0.5) * r0 * 0.42
       );
       mesh.scale.setScalar(r0);
       this.group.add(mesh);
       this.particles.push({
         mesh,
         mat,
+        isSprite: true,
         kind: 'fire',
         vx: (Math.random() - 0.5) * 5.2,
         vy: is105 ? 17 + i * 4.2 : is40 ? 10.2 + i * 2.2 : 5.5,
         vz: (Math.random() - 0.5) * 5.2,
+        rotSpeed: (Math.random() - 0.5) * 2.2,
         age: 0,
-        maxAge: is105 ? 0.95 + i * 0.08 : is40 ? 0.52 : 0.23,
+        maxAge: is105 ? 1.02 + i * 0.08 : is40 ? 0.54 : 0.25,
         startScale: r0,
-        endScale: r0 * (is105 ? 3.65 : is40 ? 2.45 : 2.15),
+        endScale: r0 * (is105 ? 3.2 : is40 ? 2.3 : 2.0),
         startHeat: 1.0,
-        endHeat: 0.26,
+        endHeat: 0.22,
         gravity: 0,
         bounce: false,
       });
     }
 
-    // 3. Panache champignon épais (pied + couronne de fumée sombre-chaude)
+    // 3. Panache champignon volumétrique (Sprites nuageux auto-ombrés qui tournent lentement en montant)
     const smokeCount = is105 ? (lite ? 10 : 18) : is40 ? (lite ? 5 : 9) : lite ? 2 : 3;
     for (let i = 0; i < smokeCount; i++) {
       const isCap = is105 && i >= Math.floor(smokeCount * 0.35);
       const isDarkSoot = is105 && i % 2 === 0;
-      const mat = makeHotMaterial(0.84, { transparent: true, opacity: is105 ? 0.84 : is40 ? 0.65 : 0.52, depthWrite: false });
-      const mesh = new THREE.Mesh(this.geoSphere, mat);
-      const spread = isCap ? (isGbu ? 18 : 14.5) : is105 ? 6.5 : is40 ? 4.2 : 1.3;
+      const mat = new THREE.SpriteMaterial({
+        map: this.texSmoke || null,
+        color: 0xffffff,
+        transparent: true,
+        opacity: is105 ? 0.88 : is40 ? 0.72 : 0.58,
+        depthWrite: false,
+        rotation: Math.random() * Math.PI * 2,
+      });
+      const mesh = new THREE.Sprite(mat);
+      const spread = isCap ? (isGbu ? 19 : 15) : is105 ? 6.8 : is40 ? 4.4 : 1.4;
       mesh.position.set(
         x + (Math.random() - 0.5) * spread,
-        isCap ? 11 + Math.random() * 9 : 1.2 + Math.random() * (is105 ? 6 : 2.4),
+        isCap ? 12 + Math.random() * 9 : 2.0 + Math.random() * (is105 ? 6 : 2.4),
         z + (Math.random() - 0.5) * spread
       );
-      const s0 = isCap ? 5.0 + Math.random() * 3.2 : is105 ? 3.5 + Math.random() * 2.0 : is40 ? 2.0 + Math.random() * 1.2 : 0.95;
+      const s0 = (isCap ? 12.5 + Math.random() * 6.5 : is105 ? 8.8 + Math.random() * 4.5 : is40 ? 5.2 + Math.random() * 2.8 : 2.6);
       mesh.scale.setScalar(s0);
       this.group.add(mesh);
       this.particles.push({
         mesh,
         mat,
+        isSprite: true,
         kind: isDarkSoot ? 'soot' : 'smoke',
         vx: (Math.random() - 0.5) * (isCap ? 11.5 : is105 ? 5.2 : 3.6) + 2.6,
         vy: isCap ? 13.5 + Math.random() * 6.5 : (is105 ? 16 : is40 ? 9.5 : 6.4) + Math.random() * 4.5,
         vz: (Math.random() - 0.5) * (isCap ? 11.5 : is105 ? 5.2 : 3.6) + 0.8,
+        rotSpeed: (Math.random() - 0.5) * 0.85,
         age: 0,
-        maxAge: is105 ? 5.0 + Math.random() * 1.8 : is40 ? 2.5 + Math.random() * 0.8 : 0.85,
+        maxAge: is105 ? 5.2 + Math.random() * 1.8 : is40 ? 2.6 + Math.random() * 0.8 : 0.9,
         startScale: s0,
-        endScale: s0 * (is105 ? 4.1 : is40 ? 2.85 : 2.2),
+        endScale: s0 * (is105 ? 3.5 : is40 ? 2.6 : 2.1),
         startHeat: is105 ? 0.82 : is40 ? 0.72 : 0.64,
         endHeat: 0.14,
         gravity: -0.32,
@@ -1038,6 +1084,7 @@ export class WeaponSystem {
       pt.mesh.position.z += pt.vz * dt;
       if (pt.rotVx) pt.mesh.rotation.x += pt.rotVx * dt;
       if (pt.rotVy) pt.mesh.rotation.y += pt.rotVy * dt;
+      if (pt.isSprite && pt.rotSpeed && pt.mat) pt.mat.rotation += pt.rotSpeed * dt;
 
       if (pt.mesh.position.y < 0.25) {
         pt.mesh.position.y = 0.25;

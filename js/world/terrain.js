@@ -949,25 +949,73 @@ export const terrainMethods = {
 
   addCrater(x, z, radius = 6) {
     const craterGroup = new THREE.Group();
-    craterGroup.position.set(x, 0.09, z);
+    craterGroup.position.set(x, 0.095, z);
 
-    const innerMat = makeHotMaterial(0.88, { transparent: true, opacity: 0.92 });
-    const outerMat = makeThermalMaterial(0.11, { transparent: true, opacity: 0.88 });
+    // Texture réaliste de cratère (stries radiales d'éjectas + fosse carbonisée irrégulière)
+    const outerMat = new THREE.MeshBasicMaterial({
+      map: this.craterTexture || null,
+      color: this.craterTexture ? 0xffffff : 0x1c1814,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    const innerMat = new THREE.MeshBasicMaterial({
+      map: this.smokePuffTexture || null,
+      color: 0xffaa44,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
 
-    const outer = new THREE.Mesh(new THREE.CircleGeometry(radius, 18), outerMat);
+    const outer = new THREE.Mesh(this.geoSmokePlane, outerMat);
     outer.rotation.x = -Math.PI / 2;
-    const rim = new THREE.Mesh(new THREE.RingGeometry(radius * 0.42, radius * 0.78, 18), innerMat);
-    rim.rotation.x = -Math.PI / 2;
-    rim.position.y = 0.02;
+    outer.rotation.z = Math.random() * Math.PI * 2;
+    outer.scale.set(radius * 2.55, radius * 2.55, 1);
 
-    craterGroup.add(outer, rim);
+    const emberCore = new THREE.Mesh(this.geoSmokePlane, innerMat);
+    emberCore.rotation.x = -Math.PI / 2;
+    emberCore.position.y = 0.02;
+    emberCore.scale.set(radius * 1.18, radius * 1.18, 1);
+
+    craterGroup.add(outer, emberCore);
     this.group.add(craterGroup);
-    this.craters.push({ group: craterGroup, innerMat, outerMat, age: 0, maxAge: 38 });
+    this.craters.push({ group: craterGroup, innerMat, outerMat, age: 0, maxAge: 42 });
 
-    if (this.craters.length > 48) {
+    if (this.craters.length > 44) {
       const old = this.craters.shift();
       this.group.remove(old.group);
       this.disposeSubtree(old.group);
+    }
+  },
+
+  /**
+   * Empreintes persistantes de chenilles & pneus blindés au sol (sable, terre, routes)
+   */
+  addTrackMark(x, z, heading = 0, width = 5.4, length = 7.2) {
+    if (!this.trackMarkTexture) return;
+    if (!this.trackMarks) this.trackMarks = [];
+    const maxTracks = this._isMobileShadow ? 65 : 120;
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.trackMarkTexture,
+      color: this.visualMode === 'DAY' ? 0xffffff : 0x7a7a7a,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.geoSmokePlane, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = -heading;
+    mesh.position.set(x, 0.065, z);
+    mesh.scale.set(width, length, 1);
+    this.group.add(mesh);
+    this.trackMarks.push({ mesh, mat, age: 0, maxAge: 26 });
+
+    if (this.trackMarks.length > maxTracks) {
+      const old = this.trackMarks.shift();
+      this.group.remove(old.mesh);
+      old.mat.dispose?.();
     }
   }
 };

@@ -5,6 +5,7 @@ import * as THREE from '../assets/vendor/three.module.js';
 import { ENEMY_TYPES } from './config.js';
 import { makeThermalMaterial, makeHotMaterial } from './world.js';
 import { buildMergedBoxesGeometry } from './world/materials.js';
+import { createArmorNormalMap } from './worldTextures.js';
 
 let nextEntityId = 1;
 
@@ -47,6 +48,7 @@ export class EntityManager {
     this.geoShadowPlane.rotateX(-Math.PI / 2);
     this.sharedGeometries = new Set([this.geoBox, this.geoCyl, this.geoCone, this.geoSphere, this.geoOct, this.geoShadowPlane]);
     this.contactShadowTex = this.createContactShadowTexture();
+    this.armorNormalMap = createArmorNormalMap();
   }
 
   createContactShadowTexture() {
@@ -112,6 +114,7 @@ export class EntityManager {
             m.roughness = m.userData.dayRoughness ?? 0.50;
             m.metalness = m.userData.dayMetalness ?? 0.35;
             m.envMapIntensity = m.userData.dayEnvIntensity ?? 1.0;
+            if (m.normalMap && m.normalScale) m.normalScale.set(0.95, 0.95);
           }
         } else {
           if (m.userData.flirColor && m.color) m.color.copy(m.userData.flirColor);
@@ -120,6 +123,7 @@ export class EntityManager {
             m.roughness = 0.96;
             m.metalness = 0.0;
             m.envMapIntensity = 0.0;
+            if (m.normalMap && m.normalScale) m.normalScale.set(0.24, 0.24);
           }
         }
       }
@@ -138,12 +142,14 @@ export class EntityManager {
     const spec = ENEMY_TYPES[typeId];
     const isFoot = typeId === 'infantry' || typeId === 'rpg';
     const isBoss = typeId === 'boss_tank';
-    // Matériaux PBR réalistes en mode JOUR (acier brossé, reflets soleil/ciel) + haute émission thermique en FLIR !
+    // Matériaux PBR réalistes (Normal Map blindage riveté/soudé en mode JOUR + haute émission thermique FLIR)
+    const armorNMap = !isFoot && typeId !== 'bunker' ? this.armorNormalMap : null;
     const bodyMat = tagEntityDay(
       makeThermalMaterial(spec.heat, {
-        roughness: isFoot ? 0.84 : 0.42,
-        metalness: isFoot ? 0.06 : 0.46,
-        envMapIntensity: isFoot ? 0.5 : 1.15,
+        roughness: isFoot ? 0.84 : 0.40,
+        metalness: isFoot ? 0.06 : 0.48,
+        envMapIntensity: isFoot ? 0.5 : 1.18,
+        ...(armorNMap ? { normalMap: armorNMap, normalScale: new THREE.Vector2(0.95, 0.95) } : {}),
       }),
       isFoot ? 0x6b563e : isBoss ? 0x3b352c : typeId === 'sam' ? 0x685a46 : 0x8e7758
     );
@@ -151,9 +157,10 @@ export class EntityManager {
 
     const warmMat = tagEntityDay(
       makeThermalMaterial(0.66, {
-        roughness: typeId === 'bunker' ? 0.86 : 0.48,
-        metalness: typeId === 'bunker' ? 0.05 : 0.38,
-        envMapIntensity: 1.0,
+        roughness: typeId === 'bunker' ? 0.86 : 0.46,
+        metalness: typeId === 'bunker' ? 0.05 : 0.40,
+        envMapIntensity: 1.05,
+        ...(armorNMap ? { normalMap: armorNMap, normalScale: new THREE.Vector2(0.85, 0.85) } : {}),
       }),
       isBoss ? 0x4b4236 : typeId === 'bunker' ? 0x887f70 : 0x7c684d
     );
@@ -1406,6 +1413,7 @@ export class EntityManager {
           if (a.dustTimer <= 0 && spawnSmoke) {
             a.dustTimer = 0.34;
             spawnSmoke(a.x - (dx / d) * 4.5, 0.8, a.z - (dz / d) * 4.5, 0.9, 2.8, 0.34, 1.0, 0, 1.1, 0);
+            world?.addTrackMark?.(a.x, a.z, a.heading, 4.4, 6.2);
           }
         }
       }
@@ -1757,6 +1765,10 @@ export class EntityManager {
             const backX = e.x - Math.sin(e.heading) * 4.2;
             const backZ = e.z - Math.cos(e.heading) * 4.2;
             spawnSmoke(backX, 0.9, backZ, 0.95, 2.9, 0.36, 1.05, 0, 1.2, 0);
+            if (e.type === 'tank' || e.type === 'boss_tank' || e.type === 'apc') {
+              const tw = e.type === 'boss_tank' ? 8.2 : e.type === 'tank' ? 6.2 : 4.8;
+              world?.addTrackMark?.(e.x, e.z, e.heading, tw, 7.0);
+            }
           }
         }
       } else {

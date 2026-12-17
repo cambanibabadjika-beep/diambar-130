@@ -1035,3 +1035,328 @@ export function applyTerrainDetailShader(
   material.customProgramCacheKey = () => 'spectre-valley-terrain-v28-relief';
   return material;
 }
+
+// ==================== 4. PALIER 1 PHOTORÉALISME : NORMAL MAPS PBR & SPRITES VOLUMÉTRIQUES ====================
+
+/**
+ * Convertit une CanvasTexture (hauteur/albedo) en véritable Normal Map tangent-space RGB (filtre Sobel 3x3).
+ * Downsamplée en 256x256 max pour un calcul < 4 ms au démarrage (100 % hors-ligne).
+ */
+export function createNormalMapFromTexture(srcTex, strength = 2.6) {
+  if (typeof document === 'undefined' || !srcTex?.image) return null;
+  const size = 256;
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = size;
+  srcCanvas.height = size;
+  const sCtx = srcCanvas.getContext('2d');
+  if (!sCtx || !sCtx.getImageData) return null;
+
+  try {
+    if (sCtx.drawImage) sCtx.drawImage(srcTex.image, 0, 0, size, size);
+    const srcData = sCtx.getImageData(0, 0, size, size).data;
+    const lum = new Float32Array(size * size);
+    for (let i = 0; i < size * size; i++) {
+      const o = i * 4;
+      lum[i] = (srcData[o] * 0.299 + srcData[o + 1] * 0.587 + srcData[o + 2] * 0.114) / 255;
+    }
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = size;
+    outCanvas.height = size;
+    const oCtx = outCanvas.getContext('2d');
+    const outImg = oCtx.createImageData ? oCtx.createImageData(size, size) : { data: new Uint8ClampedArray(size * size * 4) };
+    const dst = outImg.data;
+
+    for (let y = 0; y < size; y++) {
+      const ym = (y - 1 + size) % size;
+      const yp = (y + 1) % size;
+      for (let x = 0; x < size; x++) {
+        const xm = (x - 1 + size) % size;
+        const xp = (x + 1) % size;
+
+        const tl = lum[ym * size + xm];
+        const t  = lum[ym * size + x];
+        const tr = lum[ym * size + xp];
+        const l  = lum[y * size + xm];
+        const r  = lum[y * size + xp];
+        const bl = lum[yp * size + xm];
+        const b  = lum[yp * size + x];
+        const br = lum[yp * size + xp];
+
+        const dx = (tr + 2 * r + br) - (tl + 2 * l + bl);
+        const dy = (bl + 2 * b + br) - (tl + 2 * t + tr);
+        let nx = -dx * strength;
+        let ny = -dy * strength;
+        let nz = 1.0;
+        const inv = 1 / Math.hypot(nx, ny, nz);
+        nx *= inv; ny *= inv; nz *= inv;
+
+        const idx = (y * size + x) * 4;
+        dst[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+        dst[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+        dst[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        dst[idx + 3] = 255;
+      }
+    }
+    if (oCtx.putImageData) oCtx.putImageData(outImg, 0, 0);
+
+    const nTex = new THREE.CanvasTexture(outCanvas);
+    nTex.wrapS = srcTex.wrapS ?? THREE.RepeatWrapping;
+    nTex.wrapT = srcTex.wrapT ?? THREE.RepeatWrapping;
+    if (srcTex.repeat) nTex.repeat.copy(srcTex.repeat);
+    nTex.anisotropy = 2;
+    return nTex;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Normal Map PBR de blindage militaire soudé & riveté (chars T-72/T-90M, VCI, MRAP DIAMBAR)
+ */
+export function createArmorNormalMap() {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const rand = createRng(90901);
+
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  // Plaques de blindage laminé + cordons de soudure
+  ctx.strokeStyle = '#484848';
+  ctx.lineWidth = 3;
+  for (let p = 0; p < size; p += 64) {
+    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(size, p); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, size); ctx.stroke();
+  }
+
+  // Rivets & boulons le long des panneaux
+  ctx.fillStyle = '#d4d4d4';
+  for (let py = 0; py < size; py += 64) {
+    for (let px = 0; px < size; px += 64) {
+      for (let k = 8; k < 60; k += 16) {
+        ctx.fillRect(px + k, py + 5, 3, 3);
+        ctx.fillRect(px + k, py + 56, 3, 3);
+        ctx.fillRect(px + 5, py + k, 3, 3);
+        ctx.fillRect(px + 56, py + k, 3, 3);
+      }
+    }
+  }
+
+  // Micro-grain d'acier brossé
+  for (let i = 0; i < 1600; i++) {
+    const v = 112 + Math.floor(rand() * 32);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(rand() * size, rand() * size, 3, 1);
+  }
+
+  const heightTex = new THREE.CanvasTexture(canvas);
+  heightTex.wrapS = THREE.RepeatWrapping;
+  heightTex.wrapT = THREE.RepeatWrapping;
+  heightTex.repeat.set(2, 2);
+  return createNormalMapFromTexture(heightTex, 2.2);
+}
+
+/**
+ * Sprite volumétrique turbulent de boule de feu d'explosion (remplace les sphères 3D !)
+ */
+export function createFireballSpriteTexture() {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const rand = createRng(77105);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  // Halo externe chaud diffus
+  const base = ctx.createRadialGradient(cx, cy, 6, cx, cy, size * 0.48);
+  base.addColorStop(0.0, 'rgba(255, 255, 240, 1.0)');
+  base.addColorStop(0.28, 'rgba(255, 215, 110, 0.96)');
+  base.addColorStop(0.58, 'rgba(255, 120, 30, 0.72)');
+  base.addColorStop(0.84, 'rgba(130, 35, 10, 0.28)');
+  base.addColorStop(1.0, 'rgba(30, 10, 5, 0.0)');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, size, size);
+
+  // Lobes turbulents asymétriques (aspect boule de feu réelle de détonation)
+  for (let i = 0; i < 28; i++) {
+    const ang = rand() * Math.PI * 2;
+    const dist = rand() * size * 0.28;
+    const px = cx + Math.cos(ang) * dist;
+    const py = cy + Math.sin(ang) * dist;
+    const r = 18 + rand() * 38;
+    const hot = 1 - dist / (size * 0.34);
+    const g = ctx.createRadialGradient(px, py, 2, px, py, r);
+    if (hot > 0.55) {
+      g.addColorStop(0, 'rgba(255, 252, 224, 0.85)');
+      g.addColorStop(0.55, 'rgba(255, 168, 52, 0.48)');
+      g.addColorStop(1, 'rgba(255, 80, 12, 0)');
+    } else {
+      g.addColorStop(0, 'rgba(255, 138, 36, 0.65)');
+      g.addColorStop(0.6, 'rgba(110, 38, 18, 0.36)');
+      g.addColorStop(1, 'rgba(24, 16, 14, 0)');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Sprite volumétrique de panache de fumée d'explosion (auto-ombré dessus/dessous, bords organiques)
+ */
+export function createExplosionSmokeTexture() {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const rand = createRng(88402);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  // Volutes superposées avec léger éclairage zénithal (dessus plus clair, dessous ombré)
+  for (let i = 0; i < 34; i++) {
+    const ang = rand() * Math.PI * 2;
+    const dist = Math.pow(rand(), 0.72) * size * 0.28;
+    const px = cx + Math.cos(ang) * dist;
+    const py = cy + Math.sin(ang) * dist;
+    const r = 24 + rand() * 44;
+    const lit = Math.max(0.58, Math.min(1.0, 0.86 - (py - cy) / (size * 0.7)));
+    const shade = Math.round(lit * 240);
+    const g = ctx.createRadialGradient(px - r * 0.16, py - r * 0.18, 3, px, py, r);
+    g.addColorStop(0, `rgba(${shade}, ${shade}, ${shade}, 0.52)`);
+    g.addColorStop(0.58, `rgba(${Math.round(shade * 0.82)}, ${Math.round(shade * 0.82)}, ${Math.round(shade * 0.82)}, 0.30)`);
+    g.addColorStop(1, 'rgba(110, 110, 110, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Sprite optique de flash d'impact aveuglant (AdditiveBlending)
+ */
+export function createBlastFlashTexture() {
+  if (typeof document === 'undefined') return null;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const c = size * 0.5;
+
+  const g = ctx.createRadialGradient(c, c, 1, c, c, c);
+  g.addColorStop(0.0, 'rgba(255, 255, 245, 1.0)');
+  g.addColorStop(0.22, 'rgba(255, 232, 160, 0.88)');
+  g.addColorStop(0.55, 'rgba(255, 160, 56, 0.32)');
+  g.addColorStop(1.0, 'rgba(255, 120, 20, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Texture réaliste de cratère d'explosion (stries radiales de terre/suie + fosse calcinée irrégulière)
+ */
+export function createCraterTexture() {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const rand = createRng(55105);
+  const c = size * 0.5;
+
+  // 1. Stries radiales d'éjectas / souffle carbonisé
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2 + (rand() - 0.5) * 0.14;
+    const len = size * (0.28 + rand() * 0.20);
+    ctx.strokeStyle = `rgba(22, 18, 15, ${0.22 + rand() * 0.38})`;
+    ctx.lineWidth = 2 + rand() * 6;
+    ctx.beginPath();
+    ctx.moveTo(c + Math.cos(a) * 14, c + Math.sin(a) * 14);
+    ctx.lineTo(c + Math.cos(a) * len, c + Math.sin(a) * len);
+    ctx.stroke();
+  }
+
+  // 2. Couronne de suie & terre retournée
+  const outer = ctx.createRadialGradient(c, c, 12, c, c, size * 0.48);
+  outer.addColorStop(0.0, 'rgba(14, 12, 10, 0.96)');
+  outer.addColorStop(0.36, 'rgba(32, 26, 22, 0.88)');
+  outer.addColorStop(0.62, 'rgba(66, 54, 42, 0.52)');
+  outer.addColorStop(0.86, 'rgba(38, 32, 26, 0.18)');
+  outer.addColorStop(1.0, 'rgba(20, 16, 14, 0.0)');
+  ctx.fillStyle = outer;
+  ctx.fillRect(0, 0, size, size);
+
+  // 3. Rebord de gravats / motte autour de la fosse
+  for (let i = 0; i < 46; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = size * (0.16 + rand() * 0.15);
+    const r = 2 + rand() * 4.5;
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(92, 78, 62, 0.55)' : 'rgba(18, 15, 13, 0.65)';
+    ctx.beginPath();
+    ctx.arc(c + Math.cos(a) * d, c + Math.sin(a) * d, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Empreinte de doubles chenilles / pneus blindés laissée au sol
+ */
+export function createTrackMarkTexture() {
+  if (typeof document === 'undefined') return null;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, size, size);
+  // Deux sillons parallèles avec crans de chenilles
+  for (const tx of [22, 86]) {
+    ctx.fillStyle = 'rgba(26, 22, 18, 0.34)';
+    ctx.fillRect(tx, 6, 20, size - 12);
+    ctx.fillStyle = 'rgba(14, 12, 10, 0.52)';
+    for (let y = 10; y < size - 10; y += 10) {
+      ctx.fillRect(tx + 2, y, 16, 4);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
