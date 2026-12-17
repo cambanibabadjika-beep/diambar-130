@@ -12,6 +12,8 @@ export class ControlManager {
 
     this.active = false;
     this.firing = false;
+    this.queuedTapFire = false;
+    this.firePointerId = null;
     this.keys = new Set();
     this.sensitivity = 1.0;
 
@@ -56,6 +58,8 @@ export class ControlManager {
     this.reticleX = window.innerWidth * 0.5;
     this.reticleY = window.innerHeight * 0.5;
     this.firing = false;
+    this.queuedTapFire = false;
+    this.firePointerId = null;
     this.keys.clear();
     this.aimTouchId = null;
     this.pendingTouchPanX = 0;
@@ -181,8 +185,14 @@ export class ControlManager {
     });
   }
 
+  consumeQueuedTapFire() {
+    if (!this.queuedTapFire) return false;
+    this.queuedTapFire = false;
+    return true;
+  }
+
   bindTouchEvents() {
-    // Zone tactile gauche de l'écran : glissement du doigt pour déplacer le viseur / gimbal
+    // Zone tactile de visée : utilise e.targetTouches pour NE JAMAIS interférer avec le pouce qui tient TIRER !
     const touchPad = document.getElementById('touch-aim-zone');
     const targetEl = touchPad || this.canvas;
 
@@ -194,9 +204,10 @@ export class ControlManager {
         this.mouseActive = false;
         document.body.classList.add('is-touch');
 
-        // 2 doigts sur la zone de visée : rotation de l'orbite + pincement zoom !
-        if (e.touches.length === 2) {
-          const [t0, t1] = [e.touches[0], e.touches[1]];
+        // 2 doigts EXCLUSIVEMENT sur la zone de visée : rotation de l'orbite + pincement zoom !
+        const aimTouches = e.targetTouches || e.touches;
+        if (aimTouches.length === 2) {
+          const [t0, t1] = [aimTouches[0], aimTouches[1]];
           this.pinchLastDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
           this.pinchLastMidX = (t0.clientX + t1.clientX) * 0.5;
           this.aimTouchId = null;
@@ -217,14 +228,15 @@ export class ControlManager {
       { passive: false }
     );
 
-    window.addEventListener(
+    targetEl.addEventListener(
       'touchmove',
       (e) => {
         if (!this.active) return;
 
-        // Geste 2 doigts : glissement horizontal = rotation orbite AC-130, pincement = zoom 1X/2X/4X
-        if (e.touches.length === 2 && this.pinchLastDist !== null) {
-          const [t0, t1] = [e.touches[0], e.touches[1]];
+        // Geste 2 doigts sur la zone de visée uniquement (jamais déclenché quand l'autre pouce tire !)
+        const aimTouches = e.targetTouches || e.touches;
+        if (aimTouches.length === 2 && this.pinchLastDist !== null) {
+          const [t0, t1] = [aimTouches[0], aimTouches[1]];
           const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
           const midX = (t0.clientX + t1.clientX) * 0.5;
           const dMidX = (midX - this.pinchLastMidX) / Math.max(1, window.innerWidth);
@@ -260,7 +272,8 @@ export class ControlManager {
     );
 
     const endTouch = (e) => {
-      if (e.touches.length < 2) {
+      const aimTouches = e.targetTouches || e.touches;
+      if (aimTouches.length < 2) {
         this.pinchLastDist = null;
         this.pinchLastMidX = null;
       }
@@ -271,30 +284,56 @@ export class ControlManager {
         }
       }
     };
-    window.addEventListener('touchend', endTouch);
-    window.addEventListener('touchcancel', endTouch);
+    targetEl.addEventListener('touchend', endTouch);
+    targetEl.addEventListener('touchcancel', endTouch);
 
-    // Bouton tactile de tir dédié à droite
+    // Bouton tactile TIRER ultra-fiable (Pointer Events + capture de doigt + file d'appui bref anti-raté !)
     const fireBtn = document.getElementById('touch-fire-btn');
     if (fireBtn) {
-      fireBtn.addEventListener(
-        'touchstart',
-        (e) => {
-          if (!this.active) return;
-          e.preventDefault();
-          this.isTouchDevice = true;
-          this.mouseActive = false;
-          this.firing = true;
-          fireBtn.classList.add('firing');
-        },
-        { passive: false }
-      );
-      const stopFire = () => {
+      const startFire = (pointerId) => {
+        if (!this.active) return;
+        this.isTouchDevice = true;
+        this.mouseActive = false;
+        this.firePointerId = pointerId;
+        this.firing = true;
+        this.queuedTapFire = true; // Garantit qu'un appui très rapide (< 25 ms) déclenche TOUJOURS le tir !
+        fireBtn.classList.add('firing');
+      };
+      const stopFire = (pointerId) => {
+        if (pointerId !== null && this.firePointerId !== null && pointerId !== this.firePointerId) return;
+        this.firePointerId = null;
         this.firing = false;
         fireBtn.classList.remove('firing');
       };
-      fireBtn.addEventListener('touchend', stopFire);
-      fireBtn.addEventListener('touchcancel', stopFire);
+
+      fireBtn.addEventListener('pointerdown', (e) => {
+        if (!this.active) return;
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          fireBtn.setPointerCapture?.(e.pointerId);
+        } catch {}
+        startFire(e.pointerId);
+      });
+
+      fireBtn.addEventListener('pointerup', (e) => {
+        e.stopPropagation();
+        try {
+          if (fireBtn.hasPointerCapture?.(e.pointerId)) fireBtn.releasePointerCapture(e.pointerId);
+        } catch {}
+        stopFire(e.pointerId);
+      });
+
+      fireBtn.addEventListener('pointercancel', (e) => {
+        stopFire(e.pointerId);
+      });
+
+      fireBtn.addEventListener('lostpointercapture', () => {
+        stopFire(null);
+      });
+
+      // Sécurité anti-ghost click / menu contextuel lors d'un appui long sur mobile
+      fireBtn.addEventListener('contextmenu', (e) => e.preventDefault());
     }
   }
 

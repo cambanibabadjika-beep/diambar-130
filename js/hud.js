@@ -513,7 +513,9 @@ export class TacticalHUD {
     }
 
     const isCompact = this.width < 820 || this.height < 520;
-    this.drawCornerBrackets(ctx, inkDim);
+    if (!isCompact) {
+      this.drawCornerBrackets(ctx, inkDim);
+    }
     // Sur smartphone compact paysage (<520px de haut), on évite d'encombrer le haut avec le compas
     if (!isCompact || this.height >= 520) {
       this.drawCompassTape(ctx, telemetry.heading, ink, inkDim, isCompact ? Math.max(82, topBarBottom + 16) : 78);

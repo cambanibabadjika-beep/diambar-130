@@ -809,47 +809,59 @@ body.in-combat {
 
 .touch-right-pad {
   position: fixed;
-  right: max(12px, env(safe-area-inset-right));
-  bottom: max(82px, calc(env(safe-area-inset-bottom) + 74px));
-  z-index: 19;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 24;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .touch-aux-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(44px, 50px));
+  grid-template-columns: repeat(3, minmax(46px, 54px));
   gap: 5px;
 }
 
 .touch-aux-btn {
   width: 100%;
-  height: 34px;
+  height: 32px;
   border-radius: 6px;
-  background: rgba(8, 16, 13, 0.82);
+  background: rgba(8, 16, 13, 0.86);
   border: 1px solid rgba(145, 240, 190, 0.45);
   color: var(--text-main);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   padding: 0 3px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .touch-fire-btn {
   width: 82px;
   height: 82px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 90, 73, 0.48), rgba(140, 22, 14, 0.86));
-  border: 2.5px solid #ff7d6f;
+  background: radial-gradient(circle, rgba(255, 96, 78, 0.56), rgba(152, 24, 15, 0.92));
+  border: 2.5px solid #ff8778;
   color: #fff;
   font-family: var(--mono);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 0.08em;
-  box-shadow: 0 0 22px rgba(255, 90, 73, 0.35);
+  box-shadow: 0 0 24px rgba(255, 90, 73, 0.42);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
 }
 
 .touch-fire-btn.firing {
@@ -3036,8 +3048,18 @@ body.in-combat {
 /* Paysage smartphone (ex: 640x360, 844x390, 915x412) : tout tient proprement sur 1 écran sans débordement */
 @media (max-height: 540px) and (orientation: landscape) {
   .hud-top-bar {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.92fr) auto;
     align-items: stretch;
+    gap: 7px;
+  }
+
+  #hud-mission-name {
+    max-width: 148px;
+  }
+
+  .hud-metrics-row {
+    gap: 8px;
+    font-size: 9.5px;
   }
 
   .hud-fco-callout {
@@ -3061,16 +3083,16 @@ body.in-combat {
   }
 
   .hud-weapons-dock {
-    left: max(8px, env(safe-area-inset-left));
-    bottom: max(6px, env(safe-area-inset-bottom));
+    left: max(10px, env(safe-area-inset-left));
+    bottom: max(8px, env(safe-area-inset-bottom));
     transform: none;
-    width: min(460px, calc(100vw - 210px - env(safe-area-inset-left) - env(safe-area-inset-right)));
-    gap: 3px;
+    width: min(450px, calc(100vw - 208px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    gap: 4px;
   }
 
   .hud-weapons-dock .weapon-card {
     min-width: 0;
-    padding: 4px 5px;
+    padding: 5px 5px;
   }
 
   .hud-weapons-dock .weapon-title {
@@ -3082,25 +3104,26 @@ body.in-combat {
   }
 
   .touch-right-pad {
-    right: max(10px, env(safe-area-inset-right));
-    bottom: max(8px, env(safe-area-inset-bottom));
-    gap: 5px;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    gap: 6px;
+    align-items: center;
   }
 
   .touch-aux-row {
-    grid-template-columns: repeat(3, 44px);
+    grid-template-columns: repeat(3, 50px);
     gap: 4px;
   }
 
   .touch-aux-btn {
-    height: 29px;
+    height: 28px;
     font-size: 8.5px;
   }
 
   .touch-fire-btn {
-    width: 68px;
-    height: 68px;
-    font-size: 11px;
+    width: 76px;
+    height: 76px;
+    font-size: 12px;
   }
 
   .panel {

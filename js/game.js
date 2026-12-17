@@ -1135,7 +1135,7 @@ export class GunshipGame {
       this.orbitalCamera.update(dt);
       this.orbitalCamera.screenToGround(reticleNdc.x, reticleNdc.y, this.aimGroundPoint);
 
-      if (this.controls.firing || this._gamepadFiring) {
+      if (this.controls.firing || this.controls.consumeQueuedTapFire?.() || this._gamepadFiring) {
         this.weapons.tryFire(this.aimGroundPoint, (res) => this.handleImpact(res));
       }
 
