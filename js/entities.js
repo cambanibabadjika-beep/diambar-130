@@ -4,6 +4,7 @@
 import * as THREE from '../assets/vendor/three.module.js';
 import { ENEMY_TYPES } from './config.js';
 import { makeThermalMaterial, makeHotMaterial } from './world.js';
+import { buildMergedBoxesGeometry } from './world/materials.js';
 
 let nextEntityId = 1;
 
@@ -39,11 +40,12 @@ export class EntityManager {
 
     this.geoBox = new THREE.BoxGeometry(1, 1, 1);
     this.geoCyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
+    this.geoCone = new THREE.ConeGeometry(0.5, 1, 7);
     this.geoSphere = new THREE.SphereGeometry(0.5, 7, 7);
     this.geoOct = new THREE.OctahedronGeometry(1, 0);
     this.geoShadowPlane = new THREE.PlaneGeometry(1, 1);
     this.geoShadowPlane.rotateX(-Math.PI / 2);
-    this.sharedGeometries = new Set([this.geoBox, this.geoCyl, this.geoSphere, this.geoOct, this.geoShadowPlane]);
+    this.sharedGeometries = new Set([this.geoBox, this.geoCyl, this.geoCone, this.geoSphere, this.geoOct, this.geoShadowPlane]);
     this.contactShadowTex = this.createContactShadowTexture();
   }
 
@@ -166,220 +168,498 @@ export class EntityManager {
     hotEngineMat.userData.flirEmissive.setRGB(0.95, 0.95, 0.95);
 
     const darkMat = tagEntityDay(makeThermalMaterial(0.26, { roughness: 0.78, metalness: 0.25 }), 0x26282a);
+    const glassMat = tagEntityDay(makeThermalMaterial(0.22, { roughness: 0.14, metalness: 0.72, envMapIntensity: 1.5 }), 0x162430);
+    const accentMat = tagEntityDay(makeThermalMaterial(0.54, { roughness: 0.55, metalness: 0.35 }), isBoss ? 0x5c4f3d : 0x62533e);
+    const lightMat = tagEntityDay(makeHotMaterial(0.92), 0xfff2c6, 0xffe4a0);
 
     let turret = null;
     let legs = null;
 
     if (typeId === 'infantry' || typeId === 'rpg') {
-      const torso = new THREE.Mesh(this.geoBox, bodyMat);
-      torso.scale.set(1.05, 1.55, 0.72);
-      torso.position.y = 2.05;
+      // Soldat militaire détaillé : casque balistique, gilet tactique, sac à dos, bras & arme réaliste (fusil / RPG-7)
+      const torsoBoxes = [
+        [0, 2.02, 0, 1.05, 1.38, 0.66],          // Torse treillis
+        [0, 2.08, 0.04, 1.14, 0.88, 0.76],       // Gilet pare-balles tactique
+        [-0.68, 2.02, 0.14, 0.32, 1.02, 0.36],   // Bras gauche
+        [0.66, 2.05, 0.22, 0.32, 0.96, 0.38],    // Bras droit vers l'arme
+      ];
+      const torso = new THREE.Mesh(buildMergedBoxesGeometry(torsoBoxes), bodyMat);
+
+      const gearBoxes = [
+        [0, 2.12, -0.52, 0.76, 0.92, 0.42],      // Sac à dos militaire
+        [0, 3.42, 0, 0.92, 0.42, 0.96],          // Casque balistique PASGT
+        [0, 3.28, 0.32, 0.76, 0.16, 0.32],       // Visière casque
+      ];
+      const gear = new THREE.Mesh(buildMergedBoxesGeometry(gearBoxes), darkMat);
 
       const head = new THREE.Mesh(this.geoSphere, hotEngineMat);
-      head.scale.set(0.8, 0.8, 0.8);
-      head.position.y = 3.25;
+      head.scale.set(0.76, 0.78, 0.76);
+      head.position.y = 3.12;
 
       const legL = new THREE.Mesh(this.geoBox, bodyMat);
-      legL.scale.set(0.38, 1.25, 0.42);
+      legL.scale.set(0.38, 1.25, 0.44);
       legL.position.set(-0.28, 0.65, 0);
 
       const legR = new THREE.Mesh(this.geoBox, bodyMat);
-      legR.scale.set(0.38, 1.25, 0.42);
+      legR.scale.set(0.38, 1.25, 0.44);
       legR.position.set(0.28, 0.65, 0);
 
       legs = [legL, legR];
-      root.add(torso, head, legL, legR);
+      root.add(torso, gear, head, legL, legR);
 
       if (typeId === 'rpg') {
-        const tube = new THREE.Mesh(this.geoCyl, hotEngineMat);
+        // Lance-roquettes RPG-7 complet : tube + ogive conique avant + tuyère arrière
+        const tube = new THREE.Mesh(this.geoCyl, darkMat);
         tube.rotation.x = Math.PI / 2;
-        tube.scale.set(0.32, 3.2, 0.32);
-        tube.position.set(0.55, 2.55, 0.55);
-        root.add(tube);
+        tube.scale.set(0.28, 3.2, 0.28);
+        tube.position.set(0.56, 2.62, 0.35);
+        const warhead = new THREE.Mesh(this.geoCone, hotEngineMat);
+        warhead.rotation.x = Math.PI / 2;
+        warhead.scale.set(0.54, 1.05, 0.54);
+        warhead.position.set(0.56, 2.62, 2.25);
+        const exhaust = new THREE.Mesh(this.geoCone, accentMat);
+        exhaust.rotation.x = -Math.PI / 2;
+        exhaust.scale.set(0.42, 0.55, 0.42);
+        exhaust.position.set(0.56, 2.62, -1.35);
+        root.add(tube, warhead, exhaust);
       } else {
-        const rifle = new THREE.Mesh(this.geoBox, warmMat);
-        rifle.scale.set(0.22, 0.25, 1.9);
-        rifle.position.set(0.42, 2.1, 0.65);
-        root.add(rifle);
+        // Fusil d'assaut AK / M4 détaillé (corps, canon, crosse, chargeur courbe)
+        const rifleMesh = new THREE.Mesh(
+          buildMergedBoxesGeometry([
+            [0.44, 2.08, 0.72, 0.18, 0.24, 1.95],
+            [0.44, 1.82, 0.85, 0.14, 0.42, 0.22],
+            [0.44, 2.02, -0.35, 0.16, 0.28, 0.52],
+          ]),
+          darkMat
+        );
+        root.add(rifleMesh);
       }
     } else if (typeId === 'technical') {
-      const chassis = new THREE.Mesh(this.geoBox, warmMat);
-      chassis.scale.set(3.4, 1.4, 7.2);
-      chassis.position.y = 1.2;
+      // Pick-up armé 4x4 réaliste : 4 roues, pare-buffle, pare-brise foncé, benne creuse, arceau + mitrailleuse DShK avec bouclier
+      const bodyBoxes = [
+        [0, 1.25, 0.0, 3.45, 1.15, 7.5],         // Châssis & ailes
+        [0, 2.38, 0.82, 3.12, 1.22, 2.45],       // Cabine
+        [-1.62, 2.08, -1.95, 0.24, 0.82, 3.2],   // Paroi benne gauche
+        [1.62, 2.08, -1.95, 0.24, 0.82, 3.2],    // Paroi benne droite
+        [0, 2.08, -3.55, 3.45, 0.82, 0.24],      // Hayon arrière
+      ];
+      const chassis = new THREE.Mesh(buildMergedBoxesGeometry(bodyBoxes), bodyMat);
 
-      const cabin = new THREE.Mesh(this.geoBox, bodyMat);
-      cabin.scale.set(3.1, 1.35, 2.7);
-      cabin.position.set(0, 2.4, 0.6);
+      const trimBoxes = [
+        [0, 1.05, 3.85, 3.55, 0.52, 0.45],       // Pare-chocs / pare-buffle avant
+        [0, 1.05, -3.82, 3.5, 0.42, 0.38],       // Pare-chocs arrière
+        [-1.35, 2.72, -0.58, 0.22, 1.35, 0.22],  // Arceau rollbar gauche
+        [1.35, 2.72, -0.58, 0.22, 1.35, 0.22],   // Arceau rollbar droit
+        [0, 3.35, -0.58, 2.92, 0.22, 0.22],      // Barre supérieure arceau
+      ];
+      const trims = new THREE.Mesh(buildMergedBoxesGeometry(trimBoxes), darkMat);
 
+      const windshield = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 2.52, 2.06, 2.84, 0.88, 0.22],
+          [0, 2.52, -0.42, 2.78, 0.72, 0.18],
+        ]),
+        glassMat
+      );
       const hood = new THREE.Mesh(this.geoBox, hotEngineMat);
-      hood.scale.set(2.9, 0.5, 2.2);
-      hood.position.set(0, 1.95, 2.3);
+      hood.scale.set(2.95, 0.45, 2.05);
+      hood.position.set(0, 1.92, 2.58);
 
-      turret = new THREE.Group();
-      turret.position.set(0, 2.6, -1.6);
-      const gun = new THREE.Mesh(this.geoBox, hotEngineMat);
-      gun.scale.set(0.45, 0.45, 2.6);
-      gun.position.set(0, 0.45, 0.8);
-      turret.add(gun);
+      const headlights = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [-1.18, 1.38, 3.8, 0.62, 0.34, 0.16],
+          [1.18, 1.38, 3.8, 0.62, 0.34, 0.16],
+        ]),
+        lightMat
+      );
 
-      root.add(chassis, cabin, hood, turret);
-    } else if (typeId === 'apc') {
-      const hull = new THREE.Mesh(this.geoBox, warmMat);
-      hull.scale.set(4.5, 2.1, 9.2);
-      hull.position.y = 1.65;
-
-      const engineDeck = new THREE.Mesh(this.geoBox, hotEngineMat);
-      engineDeck.scale.set(3.6, 0.45, 2.8);
-      engineDeck.position.set(0, 2.75, -2.6);
-
-      for (const sx of [-2.35, 2.35]) {
-        for (const sz of [-3.0, 0, 3.0]) {
+      for (const sx of [-1.72, 1.72]) {
+        for (const sz of [-2.25, 2.35]) {
           const w = new THREE.Mesh(this.geoCyl, darkMat);
           w.rotation.z = Math.PI / 2;
-          w.scale.set(1.5, 0.7, 1.5);
-          w.position.set(sx, 0.8, sz);
+          w.scale.set(1.42, 0.64, 1.42);
+          w.position.set(sx, 0.72, sz);
           root.add(w);
         }
       }
 
       turret = new THREE.Group();
-      turret.position.set(0, 3.1, 0.8);
-      const tBody = new THREE.Mesh(this.geoBox, bodyMat);
-      tBody.scale.set(2.8, 1.25, 3.2);
+      turret.position.set(0, 2.45, -1.85);
+      const gunRig = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 0.38, 0, 0.28, 1.15, 0.28],        // Affût trépied
+          [0, 1.02, 0.38, 1.18, 0.88, 0.16],     // Bouclier blindé de tireur
+          [0, 0.98, 1.15, 0.32, 0.32, 2.65],     // Mitrailleuse lourde DShK
+          [0.36, 0.92, 0.15, 0.42, 0.36, 0.56],  // Boîte munitions
+        ]),
+        hotEngineMat
+      );
+      const gunner = new THREE.Mesh(this.geoSphere, hotEngineMat);
+      gunner.scale.set(0.74, 0.85, 0.74);
+      gunner.position.set(0, 1.12, -0.58);
+      turret.add(gunRig, gunner);
+
+      root.add(chassis, trims, windshield, hood, headlights, turret);
+    } else if (typeId === 'apc') {
+      // Blindé VCI / BTR 8x8 détaillé : 8 roues, glacis avant incliné, jupes latérales, trappes, antenne, canon 30mm
+      const hullBoxes = [
+        [0, 1.68, 0, 4.45, 1.88, 9.2],           // Coque blindée principale
+        [0, 1.48, 4.95, 4.1, 1.12, 1.35],        // Proue / glacis avant
+        [-2.34, 1.55, 0, 0.34, 0.96, 8.8],       // Jupe blindée gauche
+        [2.34, 1.55, 0, 0.34, 0.96, 8.8],        // Jupe blindée droite
+        [-0.95, 2.74, -0.8, 1.25, 0.24, 1.35],   // Trappe de toit 1
+        [0.95, 2.74, -0.8, 1.25, 0.24, 1.35],    // Trappe de toit 2
+      ];
+      const hull = new THREE.Mesh(buildMergedBoxesGeometry(hullBoxes), warmMat);
+
+      const engineDeck = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 2.76, -2.95, 3.55, 0.34, 2.45],
+          [-1.35, 2.86, -2.95, 0.42, 0.28, 2.1],
+          [1.35, 2.86, -2.95, 0.42, 0.28, 2.1],
+        ]),
+        hotEngineMat
+      );
+      const visors = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [-0.95, 2.15, 4.65, 0.95, 0.42, 0.22],
+          [0.95, 2.15, 4.65, 0.95, 0.42, 0.22],
+        ]),
+        glassMat
+      );
+      const antenna = new THREE.Mesh(this.geoCyl, darkMat);
+      antenna.scale.set(0.08, 3.6, 0.08);
+      antenna.position.set(-1.7, 4.3, -3.5);
+
+      for (const sx of [-2.28, 2.28]) {
+        for (const sz of [-3.3, -1.1, 1.1, 3.3]) {
+          const w = new THREE.Mesh(this.geoCyl, darkMat);
+          w.rotation.z = Math.PI / 2;
+          w.scale.set(1.42, 0.68, 1.42);
+          w.position.set(sx, 0.72, sz);
+          root.add(w);
+        }
+      }
+
+      turret = new THREE.Group();
+      turret.position.set(0, 2.95, 1.1);
+      const tBody = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 0.52, 0, 2.75, 1.18, 3.25],
+          [0, 1.22, -0.35, 1.05, 0.32, 1.05],    // Tourelleau optique
+          [-1.48, 0.68, 0.85, 0.32, 0.36, 0.75], // Pots fumigènes G
+          [1.48, 0.68, 0.85, 0.32, 0.36, 0.75],  // Pots fumigènes D
+        ]),
+        bodyMat
+      );
       const barrel = new THREE.Mesh(this.geoCyl, hotEngineMat);
       barrel.rotation.x = Math.PI / 2;
-      barrel.scale.set(0.32, 4.6, 0.32);
-      barrel.position.set(0, 0.15, 3.1);
-      turret.add(tBody, barrel);
+      barrel.scale.set(0.28, 4.9, 0.28);
+      barrel.position.set(0, 0.58, 3.45);
+      const muzzle = new THREE.Mesh(this.geoBox, darkMat);
+      muzzle.scale.set(0.46, 0.46, 0.68);
+      muzzle.position.set(0, 0.58, 5.85);
+      turret.add(tBody, barrel, muzzle);
 
-      root.add(hull, engineDeck, turret);
+      root.add(hull, engineDeck, visors, antenna, turret);
     } else if (typeId === 'tank') {
-      const hull = new THREE.Mesh(this.geoBox, warmMat);
-      hull.scale.set(5.8, 2.2, 10.6);
-      hull.position.y = 1.5;
+      // Char MBT T-72 ultra-détaillé : chenilles, 12 galets, jupes + briques ERA, 2 fûts arrière, canon 125mm + extracteur + MG toit
+      const hullBoxes = [
+        [0, 1.62, 0, 5.65, 1.92, 10.6],          // Caisse blindée
+        [0, 1.38, 5.55, 5.2, 1.05, 1.4],         // Glacis incliné avant
+        [-3.18, 1.65, 0.1, 0.42, 1.02, 10.4],    // Jupe latérale ERA gauche
+        [3.18, 1.65, 0.1, 0.42, 1.02, 10.4],     // Jupe latérale ERA droite
+        // Briques de blindage réactif ERA sur la proue
+        [-1.8, 2.02, 4.95, 1.35, 0.34, 0.88],
+        [0, 2.02, 4.95, 1.55, 0.34, 0.88],
+        [1.8, 2.02, 4.95, 1.35, 0.34, 0.88],
+      ];
+      const hull = new THREE.Mesh(buildMergedBoxesGeometry(hullBoxes), warmMat);
 
-      for (const sx of [-2.9, 2.9]) {
-        const track = new THREE.Mesh(this.geoBox, darkMat);
-        track.scale.set(1.25, 1.75, 11.2);
-        track.position.set(sx, 0.9, 0);
-        root.add(track);
+      const trackBoxes = [
+        [-2.85, 0.92, 0, 1.22, 1.68, 11.4],
+        [2.85, 0.92, 0, 1.22, 1.68, 11.4],
+      ];
+      const tracks = new THREE.Mesh(buildMergedBoxesGeometry(trackBoxes), darkMat);
+
+      // 6 galets de roulement visibles de chaque côté
+      for (const sx of [-3.35, 3.35]) {
+        for (let w = 0; w < 6; w++) {
+          const wheel = new THREE.Mesh(this.geoCyl, accentMat);
+          wheel.rotation.z = Math.PI / 2;
+          wheel.scale.set(1.18, 0.35, 1.18);
+          wheel.position.set(sx, 0.72, -4.25 + w * 1.7);
+          root.add(wheel);
+        }
+      }
+
+      // 2 fûts cylindriques de carburant à l'arrière (signature visuelle T-72 !)
+      for (const sx of [-1.55, 1.55]) {
+        const drum = new THREE.Mesh(this.geoCyl, accentMat);
+        drum.rotation.z = Math.PI / 2;
+        drum.scale.set(1.1, 2.15, 1.1);
+        drum.position.set(sx, 2.15, -5.65);
+        root.add(drum);
       }
 
       const engine = new THREE.Mesh(this.geoBox, hotEngineMat);
-      engine.scale.set(4.4, 0.55, 3.2);
-      engine.position.set(0, 2.7, -3.2);
+      engine.scale.set(4.5, 0.45, 3.1);
+      engine.position.set(0, 2.68, -3.25);
+
+      const headlights = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [-2.05, 2.18, 5.25, 0.55, 0.36, 0.25],
+          [2.05, 2.18, 5.25, 0.55, 0.36, 0.25],
+        ]),
+        lightMat
+      );
 
       turret = new THREE.Group();
-      turret.position.set(0, 3.35, 0.4);
-      const tHead = new THREE.Mesh(this.geoBox, bodyMat);
-      tHead.scale.set(4.1, 1.55, 5.1);
+      turret.position.set(0, 3.05, 0.55);
+      const tHead = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 0.48, 0, 4.25, 1.42, 4.95],        // Tourelle principale
+          [0, 0.42, 2.55, 2.85, 1.05, 0.95],     // Masque blindé avant
+          [0, 0.65, -2.65, 3.25, 0.78, 0.85],    // Coffre / panier arrière
+          [-2.25, 0.52, 1.35, 0.45, 0.52, 1.15], // Lance-pots fumigènes G
+          [2.25, 0.52, 1.35, 0.45, 0.52, 1.15],  // Lance-pots fumigènes D
+          [1.05, 1.32, -0.45, 1.15, 0.42, 1.15], // Coupole chef de char
+        ]),
+        bodyMat
+      );
       const cannon = new THREE.Mesh(this.geoCyl, hotEngineMat);
       cannon.rotation.x = Math.PI / 2;
-      cannon.scale.set(0.42, 7.8, 0.42);
-      cannon.position.set(0, 0.1, 5.4);
-      turret.add(tHead, cannon);
+      cannon.scale.set(0.38, 8.2, 0.38);
+      cannon.position.set(0, 0.48, 5.65);
+      // Extracteur de fumées renflé au milieu du tube 125 mm
+      const evacuator = new THREE.Mesh(this.geoCyl, darkMat);
+      evacuator.rotation.x = Math.PI / 2;
+      evacuator.scale.set(0.62, 1.65, 0.62);
+      evacuator.position.set(0, 0.48, 5.2);
+      // Mitrailleuse de toit 12,7 mm + antenne radio
+      const roofMg = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [1.05, 1.72, 0.35, 0.24, 0.24, 2.15],
+          [-1.55, 2.55, -2.1, 0.08, 3.2, 0.08],
+        ]),
+        darkMat
+      );
+      turret.add(tHead, cannon, evacuator, roofMg);
 
-      root.add(hull, engine, turret);
+      root.add(hull, tracks, engine, headlights, turret);
     } else if (typeId === 'sam') {
-      // Batterie antiaérienne mobile SAM (châssis camion + radar rotatif + 2 tubes missiles inclinés)
-      const hull = new THREE.Mesh(this.geoBox, warmMat);
-      hull.scale.set(4.2, 2.0, 8.8);
-      hull.position.y = 1.5;
+      // Batterie antiaérienne mobile SAM 6x6 : 6 roues, cabine vitrée, stabilisateurs, radar rotatif + 4 tubes missiles coniques
+      const hull = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 1.48, 0, 4.25, 1.62, 9.0],
+          [0, 2.75, 2.75, 3.85, 1.68, 2.85],
+          [-2.45, 0.85, -1.8, 0.65, 0.72, 0.72], // Stabilisateur G
+          [2.45, 0.85, -1.8, 0.65, 0.72, 0.72],  // Stabilisateur D
+        ]),
+        warmMat
+      );
+      const windshield = new THREE.Mesh(this.geoBox, glassMat);
+      windshield.scale.set(3.45, 0.92, 0.22);
+      windshield.position.set(0, 2.92, 4.2);
 
-      const cab = new THREE.Mesh(this.geoBox, bodyMat);
-      cab.scale.set(3.8, 1.8, 2.8);
-      cab.position.set(0, 2.8, 2.5);
+      for (const sx of [-2.18, 2.18]) {
+        for (const sz of [-3.1, -0.5, 2.8]) {
+          const w = new THREE.Mesh(this.geoCyl, darkMat);
+          w.rotation.z = Math.PI / 2;
+          w.scale.set(1.48, 0.72, 1.48);
+          w.position.set(sx, 0.74, sz);
+          root.add(w);
+        }
+      }
 
       turret = new THREE.Group();
-      turret.position.set(0, 3.0, -1.4);
-
-      const radar = new THREE.Mesh(this.geoBox, hotEngineMat);
-      radar.scale.set(3.4, 1.4, 0.55);
-      radar.position.set(0, 2.2, 0);
-
-      for (const sx of [-1.25, 1.25]) {
-        const tube = new THREE.Mesh(this.geoCyl, hotEngineMat);
+      turret.position.set(0, 2.75, -1.55);
+      const radar = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 1.25, 0, 1.1, 1.65, 1.1],
+          [0, 2.45, 0, 3.85, 1.45, 0.45],
+        ]),
+        hotEngineMat
+      );
+      for (const sx of [-1.45, -0.55, 0.55, 1.45]) {
+        const tube = new THREE.Mesh(this.geoCyl, accentMat);
         tube.rotation.x = Math.PI / 4;
-        tube.scale.set(0.68, 5.2, 0.68);
-        tube.position.set(sx, 1.2, -0.4);
-        turret.add(tube);
+        tube.scale.set(0.54, 5.2, 0.54);
+        tube.position.set(sx, 1.25, -0.35);
+        const nose = new THREE.Mesh(this.geoCone, hotEngineMat);
+        nose.rotation.x = Math.PI / 4;
+        nose.scale.set(0.54, 1.05, 0.54);
+        nose.position.set(sx, 3.15, 1.55);
+        turret.add(tube, nose);
       }
       turret.add(radar);
-      root.add(hull, cab, turret);
+      root.add(hull, windshield, turret);
     } else if (typeId === 'artillery') {
-      // Camion lance-roquettes multiple BM-21 Grad MLRS
-      const hull = new THREE.Mesh(this.geoBox, warmMat);
-      hull.scale.set(4.3, 1.9, 9.6);
-      hull.position.y = 1.5;
-
-      const cab = new THREE.Mesh(this.geoBox, bodyMat);
-      cab.scale.set(3.9, 1.9, 3.1);
-      cab.position.set(0, 2.8, 2.8);
-
+      // Camion lance-roquettes multiple BM-21 Grad MLRS 6x6 avec panier multi-tubes réaliste
+      const hull = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 1.48, 0, 4.3, 1.55, 9.6],
+          [0, 2.78, 2.95, 3.9, 1.75, 3.0],
+          [0, 2.15, 4.65, 3.35, 1.05, 1.25],
+        ]),
+        warmMat
+      );
+      const windshield = new THREE.Mesh(this.geoBox, glassMat);
+      windshield.scale.set(3.48, 0.92, 0.22);
+      windshield.position.set(0, 2.98, 4.46);
       const engine = new THREE.Mesh(this.geoBox, hotEngineMat);
-      engine.scale.set(3.4, 0.5, 2.2);
-      engine.position.set(0, 2.4, 4.0);
+      engine.scale.set(3.15, 0.35, 1.35);
+      engine.position.set(0, 2.72, 4.65);
+
+      for (const sx of [-2.2, 2.2]) {
+        for (const sz of [-3.3, -1.0, 2.9]) {
+          const w = new THREE.Mesh(this.geoCyl, darkMat);
+          w.rotation.z = Math.PI / 2;
+          w.scale.set(1.5, 0.72, 1.5);
+          w.position.set(sx, 0.75, sz);
+          root.add(w);
+        }
+      }
 
       turret = new THREE.Group();
-      turret.position.set(0, 3.1, -1.9);
-      const rack = new THREE.Mesh(this.geoBox, hotEngineMat);
-      rack.scale.set(3.4, 1.9, 4.8);
-      rack.rotation.x = -0.38;
+      turret.position.set(0, 3.05, -2.0);
+      const rack = new THREE.Group();
+      rack.rotation.x = -0.42;
+      const frame = new THREE.Mesh(this.geoBox, bodyMat);
+      frame.scale.set(3.55, 1.95, 4.9);
+      rack.add(frame);
+      // 9 bouches de tubes roquettes chaudes visibles en façade du panier
+      const tubeBoxes = [];
+      for (let gx = -1; gx <= 1; gx++) {
+        for (let gy = -1; gy <= 1; gy++) {
+          tubeBoxes.push([gx * 0.96, gy * 0.55, 2.55, 0.56, 0.42, 0.45]);
+        }
+      }
+      rack.add(new THREE.Mesh(buildMergedBoxesGeometry(tubeBoxes), hotEngineMat));
       turret.add(rack);
-      root.add(hull, cab, engine, turret);
+      root.add(hull, windshield, engine, turret);
     } else if (typeId === 'troop_truck') {
-      // Camion militaire bâché de transport de troupes
-      const chassis = new THREE.Mesh(this.geoBox, warmMat);
-      chassis.scale.set(4.1, 1.8, 9.8);
-      chassis.position.y = 1.4;
-
-      const cab = new THREE.Mesh(this.geoBox, bodyMat);
-      cab.scale.set(3.8, 1.9, 2.8);
-      cab.position.set(0, 2.8, 3.0);
-
+      // Camion militaire 6x6 bâché à arceaux de transport de troupes
+      const chassis = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 1.38, 0, 4.1, 1.38, 9.8],
+          [0, 2.68, 3.05, 3.78, 1.72, 2.75],
+          [0, 1.18, 5.05, 4.18, 0.55, 0.42],
+        ]),
+        warmMat
+      );
+      const windshield = new THREE.Mesh(this.geoBox, glassMat);
+      windshield.scale.set(3.38, 0.88, 0.22);
+      windshield.position.set(0, 2.88, 4.44);
       const hood = new THREE.Mesh(this.geoBox, hotEngineMat);
-      hood.scale.set(3.2, 0.5, 1.8);
-      hood.position.set(0, 2.3, 4.4);
+      hood.scale.set(3.15, 0.42, 1.55);
+      hood.position.set(0, 2.18, 4.55);
 
-      const canopy = new THREE.Mesh(this.geoBox, makeThermalMaterial(0.76));
-      canopy.scale.set(3.9, 2.2, 6.2);
-      canopy.position.set(0, 3.1, -1.5);
+      const canopyMat = tagEntityDay(makeThermalMaterial(0.76, { roughness: 0.9, metalness: 0.04 }), 0x6a634c);
+      const canopy = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 3.15, -1.55, 3.92, 2.25, 6.25],
+          [0, 4.32, -3.8, 3.72, 0.22, 0.45],
+          [0, 4.32, -1.55, 3.72, 0.22, 0.45],
+          [0, 4.32, 0.7, 3.72, 0.22, 0.45],
+        ]),
+        canopyMat
+      );
 
-      root.add(chassis, cab, hood, canopy);
+      for (const sx of [-2.1, 2.1]) {
+        for (const sz of [-3.4, -1.1, 3.1]) {
+          const w = new THREE.Mesh(this.geoCyl, darkMat);
+          w.rotation.z = Math.PI / 2;
+          w.scale.set(1.48, 0.7, 1.48);
+          w.position.set(sx, 0.74, sz);
+          root.add(w);
+        }
+      }
+      root.add(chassis, windshield, hood, canopy);
     } else if (typeId === 'boss_tank') {
-      // Char super-lourd de commandement T-90M (silhouette imposante + double blindage + pod SAM)
-      const hull = new THREE.Mesh(this.geoBox, warmMat);
-      hull.scale.set(7.6, 2.8, 13.6);
-      hull.position.y = 1.8;
+      // Char super-lourd de commandement T-90M : double ERA Relikt, 14 galets, yeux Shtora-1, canon 125mm + pod SAM quadritube
+      const hull = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 1.85, 0, 7.5, 2.45, 13.6],
+          [0, 1.55, 7.05, 6.9, 1.35, 1.75],
+          [-4.25, 2.05, 0, 0.65, 1.35, 12.6],
+          [4.25, 2.05, 0, 0.65, 1.35, 12.6],
+          [-2.35, 2.55, 6.1, 1.85, 0.45, 1.15],
+          [0, 2.55, 6.1, 2.15, 0.45, 1.15],
+          [2.35, 2.55, 6.1, 1.85, 0.45, 1.15],
+        ]),
+        warmMat
+      );
 
-      for (const sx of [-3.9, 3.9]) {
-        const track = new THREE.Mesh(this.geoBox, darkMat);
-        track.scale.set(1.6, 2.2, 14.2);
-        track.position.set(sx, 1.1, 0);
-        const era = new THREE.Mesh(this.geoBox, bodyMat);
-        era.scale.set(0.6, 1.1, 10.2);
-        era.position.set(sx * 1.16, 2.3, 0);
-        root.add(track, era);
+      const tracks = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [-3.85, 1.12, 0, 1.62, 2.15, 14.4],
+          [3.85, 1.12, 0, 1.62, 2.15, 14.4],
+        ]),
+        darkMat
+      );
+
+      for (const sx of [-4.45, 4.45]) {
+        for (let w = 0; w < 7; w++) {
+          const wheel = new THREE.Mesh(this.geoCyl, accentMat);
+          wheel.rotation.z = Math.PI / 2;
+          wheel.scale.set(1.42, 0.42, 1.42);
+          wheel.position.set(sx, 0.88, -5.4 + w * 1.8);
+          root.add(wheel);
+        }
+      }
+
+      for (const sx of [-2.1, 2.1]) {
+        const drum = new THREE.Mesh(this.geoCyl, accentMat);
+        drum.rotation.z = Math.PI / 2;
+        drum.scale.set(1.35, 2.85, 1.35);
+        drum.position.set(sx, 2.75, -7.2);
+        root.add(drum);
       }
 
       const engine = new THREE.Mesh(this.geoBox, hotEngineMat);
-      engine.scale.set(5.8, 0.7, 4.2);
-      engine.position.set(0, 3.4, -4.0);
+      engine.scale.set(5.8, 0.65, 4.2);
+      engine.position.set(0, 3.35, -4.1);
 
       turret = new THREE.Group();
-      turret.position.set(0, 4.2, 0.6);
-      const tHead = new THREE.Mesh(this.geoBox, bodyMat);
-      tHead.scale.set(5.5, 2.0, 6.6);
+      turret.position.set(0, 3.85, 0.65);
+      const tHead = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 0.65, 0, 5.65, 1.92, 6.55],
+          [0, 0.55, 3.35, 3.9, 1.4, 1.25],
+          [0, 0.85, -3.55, 4.6, 1.15, 1.35],     // Panier arrière blindé
+          [-3.0, 0.72, 1.2, 0.65, 0.85, 2.8],    // ERA tourelle G
+          [3.0, 0.72, 1.2, 0.65, 0.85, 2.8],     // ERA tourelle D
+        ]),
+        bodyMat
+      );
+      // Yeux optiques actifs Shtora-1 (incandescents)
+      const shtoraEyes = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [-1.55, 0.85, 3.95, 0.65, 0.55, 0.32],
+          [1.55, 0.85, 3.95, 0.65, 0.55, 0.32],
+        ]),
+        lightMat
+      );
       const cannon = new THREE.Mesh(this.geoCyl, hotEngineMat);
       cannon.rotation.x = Math.PI / 2;
-      cannon.scale.set(0.56, 10.2, 0.56);
-      cannon.position.set(0, 0.15, 7.0);
-      const samPod = new THREE.Mesh(this.geoBox, hotEngineMat);
-      samPod.scale.set(2.0, 1.2, 2.6);
-      samPod.position.set(2.2, 1.5, -1.2);
-      turret.add(tHead, cannon, samPod);
+      cannon.scale.set(0.54, 10.6, 0.54);
+      cannon.position.set(0, 0.55, 7.25);
+      const evac = new THREE.Mesh(this.geoCyl, darkMat);
+      evac.rotation.x = Math.PI / 2;
+      evac.scale.set(0.86, 2.1, 0.86);
+      evac.position.set(0, 0.55, 6.6);
+      const samPod = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [2.35, 1.85, -1.2, 2.15, 1.35, 2.85],
+          [-2.05, 3.4, -2.5, 0.1, 4.4, 0.1],     // Antenne comm 1
+          [2.05, 3.2, -2.8, 0.1, 3.9, 0.1],      // Antenne comm 2
+        ]),
+        hotEngineMat
+      );
+      turret.add(tHead, shtoraEyes, cannon, evac, samPod);
 
-      root.add(hull, engine, turret);
+      root.add(hull, tracks, engine, turret);
     } else if (typeId === 'bunker') {
       const base = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 8.2, 4.8, 8), makeThermalMaterial(0.45));
       base.position.y = 2.4;
@@ -538,23 +818,55 @@ export class EntityManager {
     const initHeading = Math.atan2(dir.x, dir.z);
 
     for (let i = 0; i < count; i++) {
+      // Blindé tactique MRAP 6x6 des Forces Armées Sénégalaises (DIAMBAR) : 6 roues, pare-brise blindé, tourelleau MG + balise IR
       const root = new THREE.Group();
-      const hullMat = tagEntityDay(makeThermalMaterial(0.62), 0x4b633c);
-      const cabMat = tagEntityDay(makeThermalMaterial(0.76), 0x3b502e);
+      const hullMat = tagEntityDay(makeThermalMaterial(0.62, { roughness: 0.48, metalness: 0.36 }), 0x4b633c);
+      const cabMat = tagEntityDay(makeThermalMaterial(0.74, { roughness: 0.44, metalness: 0.42 }), 0x3b502e);
+      const wheelMat = tagEntityDay(makeThermalMaterial(0.26, { roughness: 0.82, metalness: 0.2 }), 0x202224);
+      const glassMat = tagEntityDay(makeThermalMaterial(0.22, { roughness: 0.16, metalness: 0.7 }), 0x162430);
 
-      const hull = new THREE.Mesh(this.geoBox, hullMat);
-      hull.scale.set(4.0, 2.2, 8.2);
-      hull.position.y = 1.4;
+      const hull = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 1.52, 0, 4.05, 1.75, 8.6],         // Coque blindée MRAP
+          [0, 1.25, 4.55, 3.7, 0.92, 0.72],      // Pare-chocs blindé avant
+          [0, 2.75, -0.4, 3.68, 1.38, 6.1],      // Habitacle blindé
+          [0, 3.55, -0.8, 1.45, 0.32, 1.45],     // Tourelleau toit
+        ]),
+        hullMat
+      );
+      const mgBarrel = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 3.92, 0.45, 0.26, 0.26, 2.25],     // Mitrailleuse 12,7 mm défensive
+          [0, 3.92, -0.22, 0.95, 0.65, 0.16],    // Bouclier tireur
+        ]),
+        cabMat
+      );
+      const windshield = new THREE.Mesh(this.geoBox, glassMat);
+      windshield.scale.set(3.25, 0.82, 0.22);
+      windshield.position.set(0, 2.88, 2.72);
 
-      const cab = new THREE.Mesh(this.geoBox, cabMat);
-      cab.scale.set(3.6, 1.4, 3.4);
-      cab.position.set(0, 2.8, 1.2);
+      // Bandeaux tricolores discrets Sénégal (vert-jaune-rouge) sur le capot
+      const flagG = new THREE.Mesh(this.geoBox, tagEntityDay(makeThermalMaterial(0.5), 0x0d7a3e));
+      flagG.scale.set(0.85, 0.08, 0.55); flagG.position.set(-0.85, 2.46, 3.45);
+      const flagY = new THREE.Mesh(this.geoBox, tagEntityDay(makeThermalMaterial(0.52), 0xe6c832));
+      flagY.scale.set(0.85, 0.08, 0.55); flagY.position.set(0, 2.46, 3.45);
+      const flagR = new THREE.Mesh(this.geoBox, tagEntityDay(makeThermalMaterial(0.5), 0xc82c26));
+      flagR.scale.set(0.85, 0.08, 0.55); flagR.position.set(0.85, 2.46, 3.45);
 
-      const strobeRig = this.createIrStrobeRig(4.35);
+      for (const sx of [-2.08, 2.08]) {
+        for (const sz of [-2.85, -0.25, 2.75]) {
+          const w = new THREE.Mesh(this.geoCyl, wheelMat);
+          w.rotation.z = Math.PI / 2;
+          w.scale.set(1.48, 0.68, 1.48);
+          w.position.set(sx, 0.74, sz);
+          root.add(w);
+        }
+      }
 
-      root.add(hull, cab, strobeRig.rig);
+      const strobeRig = this.createIrStrobeRig(4.65);
+
+      root.add(hull, mgBarrel, windshield, flagG, flagY, flagR, strobeRig.rig);
       hull.castShadow = true;
-      cab.castShadow = true;
       hull.receiveShadow = true;
       this.applyMaterialMode(root, this.visualMode === 'DAY');
 
@@ -600,17 +912,37 @@ export class EntityManager {
       [-7.0, 8.5],
       [8.0, 7.5],
     ];
-    const soldierMat = tagEntityDay(makeHotMaterial(0.90), 0x4b6840);
-    const headMat = tagEntityDay(makeHotMaterial(0.96), 0x3b5230);
+    const soldierMat = tagEntityDay(makeHotMaterial(0.90), 0x48663d);
+    const gearMat = tagEntityDay(makeThermalMaterial(0.35), 0x263420);
+    const headMat = tagEntityDay(makeHotMaterial(0.96), 0x5c4632);
     for (const [ox, oz] of defOffsets) {
-      const torso = new THREE.Mesh(this.geoCyl, soldierMat);
-      torso.scale.set(1.15, 2.2, 1.15);
-      torso.position.set(ox, 1.2, oz);
+      const sGroup = new THREE.Group();
+      sGroup.position.set(ox, 0, oz);
+      sGroup.rotation.y = Math.atan2(ox, oz);
+      const body = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 1.95, 0, 1.02, 1.35, 0.64],
+          [-0.28, 0.65, 0, 0.36, 1.25, 0.42],
+          [0.28, 0.65, 0, 0.36, 1.25, 0.42],
+          [0.58, 1.98, 0.18, 0.28, 0.92, 0.34],
+          [-0.58, 1.98, 0.14, 0.28, 0.92, 0.34],
+        ]),
+        soldierMat
+      );
+      const equip = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 2.05, -0.48, 0.72, 0.88, 0.38],    // Sac tactique FAS
+          [0, 3.25, 0, 0.88, 0.38, 0.92],        // Casque militaire
+          [0.42, 2.02, 0.75, 0.18, 0.22, 1.85],  // Fusil d'assaut
+        ]),
+        gearMat
+      );
       const head = new THREE.Mesh(this.geoSphere, headMat);
-      head.scale.set(0.85, 0.85, 0.85);
-      head.position.set(ox, 2.65, oz);
-      torso.castShadow = true;
-      marker.add(torso, head);
+      head.scale.set(0.72, 0.74, 0.72);
+      head.position.y = 2.98;
+      body.castShadow = true;
+      sGroup.add(body, equip, head);
+      marker.add(sGroup);
     }
 
     const strobeMain = this.createIrStrobeRig(3.2);
@@ -842,16 +1174,39 @@ export class EntityManager {
   spawnWreck(x, z, scale = 1.0) {
     const group = new THREE.Group();
     group.position.set(x, 0, z);
-    const hull = new THREE.Mesh(this.geoBox, makeThermalMaterial(0.26));
-    hull.scale.set(3.8 * scale, 1.4 * scale, 6.4 * scale);
-    hull.position.y = 0.7 * scale;
-    hull.rotation.y = Math.random() * Math.PI;
+    const yaw = Math.random() * Math.PI * 2;
+    const charMat = tagEntityDay(makeThermalMaterial(0.24, { roughness: 0.95, metalness: 0.32 }), 0x22201e);
+    const emberMat = tagEntityDay(makeHotMaterial(0.96), 0xff6e1a, 0xd83b08);
 
-    const fireCore = new THREE.Mesh(this.geoOct, makeHotMaterial(0.98));
-    fireCore.scale.set(1.6 * scale, 1.6 * scale, 1.6 * scale);
-    fireCore.position.y = 1.8 * scale;
+    const hullBoxes = [
+      [0, 0.75 * scale, 0, 3.8 * scale, 1.35 * scale, 6.8 * scale],
+      [-1.95 * scale, 0.55 * scale, 2.0 * scale, 0.55 * scale, 1.0 * scale, 1.0 * scale],
+      [1.95 * scale, 0.55 * scale, -1.9 * scale, 0.55 * scale, 1.0 * scale, 1.0 * scale],
+    ];
+    const hull = new THREE.Mesh(buildMergedBoxesGeometry(hullBoxes), charMat);
+    hull.rotation.y = yaw;
+    hull.rotation.z = 0.08;
+
+    // Pour les chars & blindés lourds (scale >= 1.2), la tourelle est éjectée à côté de la carcasse !
+    if (scale >= 1.2) {
+      const blownTurret = new THREE.Mesh(
+        buildMergedBoxesGeometry([
+          [0, 0.55 * scale, 0, 2.6 * scale, 0.95 * scale, 3.1 * scale],
+          [0, 0.55 * scale, 2.8 * scale, 0.32 * scale, 0.32 * scale, 4.2 * scale],
+        ]),
+        charMat
+      );
+      blownTurret.position.set(Math.cos(yaw) * 4.4 * scale, 0.25, Math.sin(yaw) * 4.4 * scale);
+      blownTurret.rotation.set(0.32, yaw + 1.1, 0.48);
+      group.add(blownTurret);
+    }
+
+    const fireCore = new THREE.Mesh(this.geoOct, emberMat);
+    fireCore.scale.set(1.65 * scale, 1.9 * scale, 1.65 * scale);
+    fireCore.position.y = 1.85 * scale;
 
     group.add(hull, fireCore);
+    this.applyMaterialMode(group, this.visualMode === 'DAY');
     this.group.add(group);
     this.wrecks.push({ group, fireCore, x, z, scale, age: 0, maxAge: 32, smokeTimer: 0 });
 

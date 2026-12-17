@@ -1246,18 +1246,32 @@ export const propsMethods = {
 
 
   addParkedVehicle(x, z, rotY = 0, warmEngine = false) {
-    const boxes = [
-      [0, 0.9, 0, 2.9, 1.45, 6.2],
-      [0, 1.9, -0.3, 2.6, 1.15, 2.7],
-    ];
-    const m = new THREE.Mesh(
-      buildMergedBoxesGeometry(boxes),
-      this.makeDualMaterial(warmEngine ? 0.56 : 0.36, warmEngine ? 0x556644 : 0x9c8e78)
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    const body = new THREE.Mesh(
+      buildMergedBoxesGeometry([
+        [0, 1.02, 0, 3.0, 1.05, 6.4],
+        [0, 1.98, -0.35, 2.68, 0.98, 2.85],
+      ]),
+      this.makeDualMaterial(warmEngine ? 0.56 : 0.36, warmEngine ? 0x4f6340 : 0x9c8e78, { roughness: 0.48, metalness: 0.32 })
     );
-    m.position.set(x, 0, z);
-    m.rotation.y = rotY;
-    m.castShadow = true;
-    this.group.add(m);
+    const details = new THREE.Mesh(
+      buildMergedBoxesGeometry([
+        [0, 2.04, 1.08, 2.48, 0.72, 0.18],       // Pare-brise foncé
+        [0, 2.04, -1.78, 2.44, 0.65, 0.16],      // Lunette arrière
+        [0, 0.85, 3.25, 3.05, 0.38, 0.28],       // Pare-chocs avant
+        [-1.52, 0.56, 2.0, 0.45, 1.08, 1.08],    // Roues
+        [1.52, 0.56, 2.0, 0.45, 1.08, 1.08],
+        [-1.52, 0.56, -2.0, 0.45, 1.08, 1.08],
+        [1.52, 0.56, -2.0, 0.45, 1.08, 1.08],
+      ]),
+      this.makeDualMaterial(0.24, 0x1e242a, { roughness: 0.4, metalness: 0.45 })
+    );
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body, details);
+    this.group.add(g);
   },
 
 

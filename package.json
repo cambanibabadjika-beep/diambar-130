@@ -1,6 +1,6 @@
 {
   "name": "spectre-130",
-  "version": "3.3.1",
+  "version": "3.4.0",
   "private": true,
   "description": "DIAMBAR-130 — jeu d'appui aérien AC-130 (Three.js + PWA, sans framework)",
   "type": "module",

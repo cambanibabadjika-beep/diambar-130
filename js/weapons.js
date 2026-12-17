@@ -46,10 +46,19 @@ export class WeaponSystem {
 
     // Géométries partagées (60 FPS constants)
     this.geoSphere = new THREE.SphereGeometry(1, 8, 7);
-    this.geoRing = new THREE.RingGeometry(0.76, 1.0, 40);
+    this.geoDebris = new THREE.TetrahedronGeometry(1, 0);
+    this.geoRing = new THREE.RingGeometry(0.72, 1.0, 40);
     this.geoThinRing = new THREE.RingGeometry(0.90, 1.0, 44);
     this.geoTracer = new THREE.CylinderGeometry(0.16, 0.48, 1, 6);
     this.geoTracer.rotateX(Math.PI / 2);
+
+    // Lumière dynamique recyclée d'explosion : éclaire brièvement les bâtiments, routes et chars autour de l'impact
+    this.blastLight = new THREE.PointLight(0xffaa44, 0, 140, 1.45);
+    this.blastLight.position.set(0, 10, 0);
+    this.group.add(this.blastLight);
+    this.blastLightTimer = 0;
+    this.blastLightDuration = 0.35;
+    this.blastLightPeak = 0;
 
     this.maxParticles = this.flir?.isMobile ? 140 : 340;
     this.shotsFired = 0;
@@ -458,35 +467,68 @@ export class WeaponSystem {
     const is105 = isGbu || weaponId === '105mm' || weaponId === 'fuel';
     const is40 = !is105 && (weaponId === '40mm' || weaponId === '30mm' || weaponId === 'cookoff');
     const is25 = !is105 && !is40;
+    const lite = Boolean(this.flir?.isMobile);
 
-    // 1. Onde de choc supersonique + dôme flash thermique (style Shadow Company AC-130)
+    // Flash lumineux dynamique sur le décor 3D (bâtiments, routes, chars voisins)
+    if (this.blastLight && (is105 || is40)) {
+      this.blastLight.position.set(x, is105 ? 14 : 7, z);
+      this.blastLight.color.setHex(isGbu ? 0xffe4a0 : is105 ? 0xffb852 : 0xff9d3c);
+      this.blastLight.distance = isGbu ? 190 : is105 ? 150 : 85;
+      this.blastLightPeak = isGbu ? 16 : is105 ? 12 : 6.5;
+      this.blastLightDuration = is105 ? 0.48 : 0.24;
+      this.blastLightTimer = this.blastLightDuration;
+      this.blastLight.intensity = this.blastLightPeak;
+    }
+
+    // 1. Onde de choc supersonique + anneau de feu au sol + dôme flash thermique
     if (is105 || is40) {
       const swMat = makeHotMaterial(1.0, {
         transparent: true,
-        opacity: is105 ? 1.0 : 0.86,
+        opacity: is105 ? 1.0 : 0.88,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       swMat.color.setHex(is105 ? 0xfff8e2 : 0xffe8b8);
       const sw = new THREE.Mesh(this.geoThinRing, swMat);
       sw.rotation.x = -Math.PI / 2;
-      sw.position.set(x, 0.6, z);
+      sw.position.set(x, 0.65, z);
       sw.scale.setScalar(1.4);
       this.group.add(sw);
       this.shockwaves.push({
         mesh: sw,
         mat: swMat,
         age: 0,
-        maxAge: is105 ? 0.64 : 0.36,
-        maxRadius: splashRadius * (is105 ? 1.72 : 1.16),
+        maxAge: isGbu ? 0.82 : is105 ? 0.64 : 0.36,
+        maxRadius: splashRadius * (isGbu ? 1.85 : is105 ? 1.72 : 1.18),
       });
 
-      // Dôme flash aveuglant initial (0,16 s) + deuxième onde poussiéreuse lourde pour le 105 mm
+      // Anneau de flammes au sol (souffle incandescent Mach-stem)
+      const fireRingMat = makeHotMaterial(0.98, {
+        transparent: true,
+        opacity: is105 ? 0.86 : 0.66,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      fireRingMat.color.setHex(0xff8426);
+      const fireRing = new THREE.Mesh(this.geoRing, fireRingMat);
+      fireRing.rotation.x = -Math.PI / 2;
+      fireRing.position.set(x, 0.48, z);
+      fireRing.scale.setScalar(1.6);
+      this.group.add(fireRing);
+      this.shockwaves.push({
+        mesh: fireRing,
+        mat: fireRingMat,
+        age: 0,
+        maxAge: is105 ? 0.52 : 0.28,
+        maxRadius: splashRadius * (is105 ? 0.88 : 0.65),
+      });
+
+      // Dôme flash aveuglant initial + deuxième onde poussiéreuse lourde pour le 105 mm & GBU-39
       if (is105) {
         const flashMat = makeHotMaterial(1.0, { transparent: true, opacity: 0.96, depthWrite: false });
         flashMat.color.setHex(0xfffbe6);
         const flashDome = new THREE.Mesh(this.geoSphere, flashMat);
-        flashDome.position.set(x, 1.2, z);
+        flashDome.position.set(x, 1.4, z);
         flashDome.scale.setScalar(4.0);
         this.group.add(flashDome);
         this.particles.push({
@@ -494,40 +536,40 @@ export class WeaponSystem {
           mat: flashMat,
           kind: 'flash',
           vx: 0,
-          vy: 2.0,
+          vy: 2.2,
           vz: 0,
           age: 0,
-          maxAge: 0.22,
+          maxAge: 0.24,
           startScale: 4.5,
-          endScale: splashRadius * 0.78,
+          endScale: splashRadius * 0.82,
           startHeat: 1.0,
           endHeat: 0.85,
           gravity: 0,
           bounce: false,
         });
 
-        const dustMat = makeHotMaterial(0.78, {
+        const dustMat = makeHotMaterial(0.76, {
           transparent: true,
-          opacity: 0.76,
+          opacity: 0.78,
           side: THREE.DoubleSide,
           depthWrite: false,
         });
-        dustMat.color.setHex(0xd4c3a3);
+        dustMat.color.setHex(0xcab693);
         const dustRing = new THREE.Mesh(this.geoRing, dustMat);
         dustRing.rotation.x = -Math.PI / 2;
-        dustRing.position.set(x, 0.42, z);
-        dustRing.scale.setScalar(2.2);
+        dustRing.position.set(x, 0.40, z);
+        dustRing.scale.setScalar(2.4);
         this.group.add(dustRing);
         this.shockwaves.push({
           mesh: dustRing,
           mat: dustMat,
           age: 0,
-          maxAge: 1.15,
-          maxRadius: splashRadius * 1.28,
+          maxAge: isGbu ? 1.45 : 1.18,
+          maxRadius: splashRadius * 1.32,
         });
       }
     } else if (is25) {
-      // Micro-anneau d'impact sec HEI 25 mm (visible au strafing sur route et sol)
+      // Micro-anneau d'impact sec HEI 25 mm + geyser de terre/étincelles
       const sw25Mat = makeHotMaterial(0.95, {
         transparent: true,
         opacity: 0.65,
@@ -549,16 +591,16 @@ export class WeaponSystem {
       });
     }
 
-    // 2. Boule de feu thermique incandescente multi-noyaux (blanc-or -> orange vif -> braise)
-    const coreCount = is105 ? 6 : is40 ? 3 : 1;
+    // 2. Colonne de feu & boule de feu multi-noyaux (blanc-or -> orange vif -> braise rouge sombre)
+    const coreCount = is105 ? (lite ? 5 : 8) : is40 ? (lite ? 3 : 4) : 1;
     for (let i = 0; i < coreCount; i++) {
       const mat = makeHotMaterial(1.0, { transparent: true, opacity: 0.98 });
       const mesh = new THREE.Mesh(this.geoSphere, mat);
-      const r0 = is105 ? 4.5 + i * 1.7 : is40 ? 2.4 + i * 0.5 : 1.25;
+      const r0 = isGbu ? 5.6 + i * 1.8 : is105 ? 4.4 + i * 1.5 : is40 ? 2.4 + i * 0.55 : 1.28;
       mesh.position.set(
-        x + (Math.random() - 0.5) * r0 * 0.72,
-        r0 * 0.55 + i * (is105 ? 2.1 : 0.6),
-        z + (Math.random() - 0.5) * r0 * 0.72
+        x + (Math.random() - 0.5) * r0 * 0.68,
+        r0 * 0.52 + i * (is105 ? 2.4 : 0.7),
+        z + (Math.random() - 0.5) * r0 * 0.68
       );
       mesh.scale.setScalar(r0);
       this.group.add(mesh);
@@ -566,79 +608,84 @@ export class WeaponSystem {
         mesh,
         mat,
         kind: 'fire',
-        vx: (Math.random() - 0.5) * 4.8,
-        vy: is105 ? 16 + i * 4.5 : is40 ? 9.5 + i * 2.0 : 5.2,
-        vz: (Math.random() - 0.5) * 4.8,
+        vx: (Math.random() - 0.5) * 5.2,
+        vy: is105 ? 17 + i * 4.2 : is40 ? 10.2 + i * 2.2 : 5.5,
+        vz: (Math.random() - 0.5) * 5.2,
         age: 0,
-        maxAge: is105 ? 0.88 + i * 0.09 : is40 ? 0.48 : 0.22,
+        maxAge: is105 ? 0.95 + i * 0.08 : is40 ? 0.52 : 0.23,
         startScale: r0,
-        endScale: r0 * (is105 ? 3.5 : is40 ? 2.35 : 2.1),
+        endScale: r0 * (is105 ? 3.65 : is40 ? 2.45 : 2.15),
         startHeat: 1.0,
-        endHeat: 0.38,
+        endHeat: 0.26,
         gravity: 0,
         bounce: false,
       });
     }
 
-    // 3. Panache champignon 105 mm / geyser vertical de poussière & fumée 40 mm & 25 mm
-    const smokeCount = is105 ? 16 : is40 ? 8 : 3;
+    // 3. Panache champignon épais (pied + couronne de fumée sombre-chaude)
+    const smokeCount = is105 ? (lite ? 10 : 18) : is40 ? (lite ? 5 : 9) : lite ? 2 : 3;
     for (let i = 0; i < smokeCount; i++) {
-      const isCap = is105 && i >= 6;
-      const mat = makeHotMaterial(0.86, { transparent: true, opacity: is105 ? 0.80 : is40 ? 0.62 : 0.52, depthWrite: false });
+      const isCap = is105 && i >= Math.floor(smokeCount * 0.35);
+      const isDarkSoot = is105 && i % 2 === 0;
+      const mat = makeHotMaterial(0.84, { transparent: true, opacity: is105 ? 0.84 : is40 ? 0.65 : 0.52, depthWrite: false });
       const mesh = new THREE.Mesh(this.geoSphere, mat);
-      const spread = isCap ? 14.5 : is105 ? 6.5 : is40 ? 4.2 : 1.3;
+      const spread = isCap ? (isGbu ? 18 : 14.5) : is105 ? 6.5 : is40 ? 4.2 : 1.3;
       mesh.position.set(
         x + (Math.random() - 0.5) * spread,
-        isCap ? 10 + Math.random() * 8 : 1.2 + Math.random() * (is105 ? 6 : 2.4),
+        isCap ? 11 + Math.random() * 9 : 1.2 + Math.random() * (is105 ? 6 : 2.4),
         z + (Math.random() - 0.5) * spread
       );
-      const s0 = isCap ? 4.8 + Math.random() * 3.0 : is105 ? 3.4 + Math.random() * 2.0 : is40 ? 1.9 + Math.random() * 1.2 : 0.95;
+      const s0 = isCap ? 5.0 + Math.random() * 3.2 : is105 ? 3.5 + Math.random() * 2.0 : is40 ? 2.0 + Math.random() * 1.2 : 0.95;
       mesh.scale.setScalar(s0);
       this.group.add(mesh);
       this.particles.push({
         mesh,
         mat,
-        kind: 'smoke',
-        vx: (Math.random() - 0.5) * (isCap ? 10.5 : is105 ? 5.0 : 3.6) + 2.5,
-        vy: isCap ? 13 + Math.random() * 6 : (is105 ? 15 : is40 ? 9.2 : 6.4) + Math.random() * 4.5,
-        vz: (Math.random() - 0.5) * (isCap ? 10.5 : is105 ? 5.0 : 3.6) + 0.8,
+        kind: isDarkSoot ? 'soot' : 'smoke',
+        vx: (Math.random() - 0.5) * (isCap ? 11.5 : is105 ? 5.2 : 3.6) + 2.6,
+        vy: isCap ? 13.5 + Math.random() * 6.5 : (is105 ? 16 : is40 ? 9.5 : 6.4) + Math.random() * 4.5,
+        vz: (Math.random() - 0.5) * (isCap ? 11.5 : is105 ? 5.2 : 3.6) + 0.8,
         age: 0,
-        maxAge: is105 ? 4.8 + Math.random() * 1.8 : is40 ? 2.4 + Math.random() * 0.8 : 0.85,
+        maxAge: is105 ? 5.0 + Math.random() * 1.8 : is40 ? 2.5 + Math.random() * 0.8 : 0.85,
         startScale: s0,
-        endScale: s0 * (is105 ? 4.0 : is40 ? 2.8 : 2.2),
+        endScale: s0 * (is105 ? 4.1 : is40 ? 2.85 : 2.2),
         startHeat: is105 ? 0.82 : is40 ? 0.72 : 0.64,
-        endHeat: 0.20,
+        endHeat: 0.14,
         gravity: -0.32,
         bounce: false,
       });
     }
 
-    // 4. Gerbe d'éclats incandescents & débris projetés à haute vélocité (rebond au sol)
-    const sparkCount = is105 ? 24 : is40 ? 12 : 5;
-    for (let i = 0; i < sparkCount; i++) {
-      const mat = makeHotMaterial(1.0, { transparent: true, opacity: 1.0 });
-      const mesh = new THREE.Mesh(this.geoSphere, mat);
-      mesh.position.set(x, 1.3, z);
-      const sz = is105 ? 0.85 : is40 ? 0.54 : 0.34;
+    // 4. Débris anguleux tourbillonnants en 3D + gerbe d'éclats incandescents & braises montantes
+    const debrisCount = is105 ? (lite ? 12 : 24) : is40 ? (lite ? 6 : 12) : lite ? 3 : 5;
+    for (let i = 0; i < debrisCount; i++) {
+      const isChunk = (is105 || is40) && i % 2 === 0;
+      const isEmber = is105 && i % 5 === 0;
+      const mat = makeHotMaterial(isChunk ? 0.75 : 1.0, { transparent: true, opacity: 1.0 });
+      const mesh = new THREE.Mesh(isChunk ? this.geoDebris : this.geoSphere, mat);
+      mesh.position.set(x + (Math.random() - 0.5) * 3, 1.4, z + (Math.random() - 0.5) * 3);
+      const sz = isChunk ? (is105 ? 1.25 : 0.78) : is105 ? 0.78 : is40 ? 0.52 : 0.32;
       mesh.scale.setScalar(sz);
       this.group.add(mesh);
       const ang = Math.random() * Math.PI * 2;
-      const spd = (is105 ? 35 : is40 ? 21 : 12) * (0.35 + Math.random() * 0.95);
+      const spd = (isEmber ? 9 : is105 ? 38 : is40 ? 22 : 13) * (0.35 + Math.random() * 0.95);
       this.particles.push({
         mesh,
         mat,
-        kind: 'spark',
-        vx: Math.cos(ang) * spd,
-        vy: (is105 ? 32 : is40 ? 19 : 12) * (0.45 + Math.random() * 0.85),
+        kind: isEmber ? 'ember' : isChunk ? 'debris' : 'spark',
+        vx: Math.cos(ang) * spd + (isEmber ? 3.0 : 0),
+        vy: isEmber ? 14 + Math.random() * 12 : (is105 ? 34 : is40 ? 21 : 13) * (0.45 + Math.random() * 0.85),
         vz: Math.sin(ang) * spd,
+        rotVx: isChunk ? (Math.random() - 0.5) * 14 : 0,
+        rotVy: isChunk ? (Math.random() - 0.5) * 14 : 0,
         age: 0,
-        maxAge: is105 ? 1.8 : is40 ? 1.05 : 0.50,
+        maxAge: isEmber ? 3.2 + Math.random() * 1.4 : is105 ? 1.9 : is40 ? 1.1 : 0.50,
         startScale: sz,
-        endScale: 0.12,
-        startHeat: 1.0,
-        endHeat: 0.55,
-        gravity: 38,
-        bounce: true,
+        endScale: isChunk ? sz * 0.65 : 0.12,
+        startHeat: isChunk ? 0.65 : 1.0,
+        endHeat: isChunk ? 0.16 : 0.45,
+        gravity: isEmber ? -1.4 : 40,
+        bounce: !isEmber,
       });
     }
 
@@ -957,6 +1004,13 @@ export class WeaponSystem {
       }
     }
 
+    // Extinction fluide du flash lumineux d'explosion
+    if (this.blastLight && this.blastLightTimer > 0) {
+      this.blastLightTimer = Math.max(0, this.blastLightTimer - dt);
+      const ratio = this.blastLightTimer / Math.max(0.01, this.blastLightDuration);
+      this.blastLight.intensity = this.blastLightPeak * ratio * ratio;
+    }
+
     // 5. Ondes de choc
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const sw = this.shockwaves[i];
@@ -982,6 +1036,8 @@ export class WeaponSystem {
       pt.mesh.position.x += pt.vx * dt;
       pt.mesh.position.y += pt.vy * dt;
       pt.mesh.position.z += pt.vz * dt;
+      if (pt.rotVx) pt.mesh.rotation.x += pt.rotVx * dt;
+      if (pt.rotVy) pt.mesh.rotation.y += pt.rotVy * dt;
 
       if (pt.mesh.position.y < 0.25) {
         pt.mesh.position.y = 0.25;
@@ -996,22 +1052,34 @@ export class WeaponSystem {
       pt.mesh.scale.setScalar(Math.max(0.05, s));
 
       const heat = pt.startHeat + (pt.endHeat - pt.startHeat) * t;
-      if (pt.kind === 'fire' || pt.kind === 'spark') {
-        // Rendu thermique réaliste : blanc-or aveuglant -> orange feu -> braise rouge (superbe en mode JOUR & chaud en FLIR)
-        const r = Math.min(1, heat * 1.15);
-        const g = Math.max(0.12, heat * heat * 0.96);
+      const isDayVis = this.flir?.mode === 'DAY';
+      if (pt.kind === 'fire' || pt.kind === 'spark' || pt.kind === 'ember') {
+        // Rendu thermique réaliste : blanc-or aveuglant -> orange feu -> braise rouge
+        const r = Math.min(1, heat * 1.18);
+        const g = Math.max(0.10, heat * heat * 0.94);
         const b = Math.max(0.02, Math.pow(Math.max(0, heat), 3.4) * 0.78);
         pt.mat.color.setRGB(r, g, b);
+      } else if (pt.kind === 'debris') {
+        // Débris anguleux métalliques chauds refroidissant en gris charbon
+        if (isDayVis) {
+          const g = Math.max(0.12, heat * 0.42);
+          pt.mat.color.setRGB(g * 1.35, g * 0.85, g * 0.65);
+        } else {
+          pt.mat.color.setRGB(heat, heat, heat);
+        }
       } else if (pt.kind === 'flash') {
         pt.mat.color.setRGB(1.0, 0.97, 0.86);
+      } else if (pt.kind === 'soot') {
+        // Fumée noire/charbon réaliste en mode JOUR, panache chaud contrasté en FLIR
+        const shade = isDayVis ? Math.max(0.10, heat * 0.34) : Math.max(0.20, heat * 0.84);
+        pt.mat.color.setRGB(shade, shade * 0.96, shade * 0.92);
       } else if (pt.kind === 'smoke') {
-        // Fumée chaude gris-sable en mode jour, grise chaude refroidissante en FLIR
-        const shade = Math.max(0.16, heat * 0.78);
+        const shade = isDayVis ? Math.max(0.22, heat * 0.62) : Math.max(0.18, heat * 0.80);
         pt.mat.color.setRGB(shade * 1.04, shade * 0.98, shade * 0.90);
       } else {
         pt.mat.color.setRGB(heat, heat, heat);
       }
-      pt.mat.opacity = Math.max(0, (1 - t) * (pt.kind === 'flash' ? 0.95 : 0.84));
+      pt.mat.opacity = Math.max(0, (1 - t) * (pt.kind === 'flash' ? 0.95 : pt.kind === 'soot' ? 0.88 : 0.84));
 
       if (t >= 1) {
         this.group.remove(pt.mesh);
